@@ -1,12 +1,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { FieldLabel, Input, Select } from '../ui/FormControls';
 import { Modal } from '../common/Modal';
+import { ExpiryDateField } from '../common/ExpiryDateField';
+import { OpenedDateField } from '../common/OpenedDateField';
+import { ExpiryBadge } from '../common/ExpiryBadge';
+import { PantryItemThumb } from '../common/PantryItemThumb';
+import { PhotoField } from '../common/PhotoField';
+import { ModalActions } from '../ui/ModalActions';
+import { QuantityStepper } from '../ui/QuantityStepper';
 import { PantryItem } from '../../types';
 import { usePantry } from '../../contexts/PantryContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../language/LanguageContext';
 import { useVoiceExpiry } from '../../hooks/useVoiceExpiry';
 import { api } from '../../services/api';
-import { Tag, Calendar, PackageOpen, Check, Scale, Minus, Plus, Mic, Loader2 } from 'lucide-react';
+import { Tag, Scale, Barcode } from 'lucide-react';
 
 interface EditPantryItemModalProps {
   isOpen: boolean;
@@ -31,6 +39,7 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
   const [expiryDate, setExpiryDate] = useState('');
   const [openedDate, setOpenedDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [initialSnapshot, setInitialSnapshot] = useState({
@@ -41,6 +50,7 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
     expiryDate: '',
     openedDate: '',
     notes: '',
+    imageUrl: '',
   });
 
   const isDirty =
@@ -50,13 +60,15 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
     category !== initialSnapshot.category ||
     expiryDate !== initialSnapshot.expiryDate ||
     openedDate !== initialSnapshot.openedDate ||
-    notes !== initialSnapshot.notes;
+    notes !== initialSnapshot.notes ||
+    imageUrl !== initialSnapshot.imageUrl;
 
   const handleVoiceDateDetected = useCallback((detectedDate: string) => {
     setExpiryDate(detectedDate);
   }, []);
 
-  const { isListening, isSupported, spokenTranscript, toggleListening, stopListening } = useVoiceExpiry(handleVoiceDateDetected);
+  const voice = useVoiceExpiry(handleVoiceDateDetected);
+  const { isListening, stopListening } = voice;
 
   useEffect(() => {
     if (item) {
@@ -68,6 +80,7 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
       const initExp = item.expiryDate ? item.expiryDate.split('T')[0] : '';
       const initOp = item.openedDate ? item.openedDate.split('T')[0] : '';
       const initNotes = item.notes || '';
+      const initImg = item.imageUrl || '';
 
       setName(initName);
       setBrand(initBrand);
@@ -77,6 +90,7 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
       setExpiryDate(initExp);
       setOpenedDate(initOp);
       setNotes(initNotes);
+      setImageUrl(initImg);
 
       setInitialSnapshot({
         name: initName,
@@ -86,6 +100,7 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
         expiryDate: initExp,
         openedDate: initOp,
         notes: initNotes,
+        imageUrl: initImg,
       });
     }
   }, [item, isOpen]);
@@ -123,6 +138,8 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
         expiryDate: expiryDate ? new Date(expiryDate).toISOString() : null,
         openedDate: openedDate ? new Date(openedDate).toISOString() : null,
         notes: notes.trim() || null,
+        // null removes the photo; unchanged photos are not re-sent
+        ...(imageUrl !== initialSnapshot.imageUrl && { imageUrl: imageUrl || null }),
       });
 
       showToast(t('pantry.updateSuccess'), 'success');
@@ -146,66 +163,60 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
       title={t('pantry.editModalTitle')}
       maxWidth="lg"
       isDirty={isDirty}
-      headerActions={
-        <div className="flex items-center gap-2 mr-1">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSubmitting}
-            className="px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-xs font-semibold transition-colors disabled:opacity-50"
-          >
-            {t('common.cancel')}
-          </button>
-          <button
-            type="submit"
-            form="edit-pantry-form"
-            disabled={isSubmitting}
-            className="px-3 sm:px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
-          >
-            {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-            {t('common.save')}
-          </button>
-        </div>
-      }
+      headerActions={<ModalActions formId="edit-pantry-form" isSubmitting={isSubmitting} onCancel={handleClose} />}
     >
       <form id="edit-pantry-form" onSubmit={handleSubmit} className="space-y-4">
 
-        {/* Nazwa i Producent */}
+        {/* Summary: photo, live expiry status and barcode */}
+        <div className="flex items-center gap-3.5">
+          <PantryItemThumb src={imageUrl} alt={name} className="!w-16 !h-16 !rounded-2xl" />
+          <div className="min-w-0 flex flex-col items-start gap-1.5">
+            <ExpiryBadge expiryDate={expiryDate || null} openedDate={openedDate || null} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {item.barcode && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded-md">
+                  <Barcode className="w-3 h-3" />
+                  {item.barcode}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Name and brand */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <FieldLabel>
               {t('pantry.nameLabel')}
-            </label>
+            </FieldLabel>
 
-            <input
+            <Input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <FieldLabel>
               {t('pantry.brandLabel')}
-            </label>
+            </FieldLabel>
 
-            <input
+            <Input
               type="text"
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
 
-        {/* Ilość + Pojemność */}
+        {/* Quantity + capacity */}
         <div className="p-4 rounded-2xl bg-slate-800/40 border border-slate-700/60 flex items-center justify-between gap-3">
           <div>
-            <label className="block text-xs font-bold text-slate-200">
+            <FieldLabel className="mb-0">
               {t('pantry.quantity')} ({t('common.pieces')})
-            </label>
+            </FieldLabel>
 
             <p className="text-[11px] text-slate-400">
               {capacity ? (
@@ -219,127 +230,52 @@ export const EditPantryItemModal: React.FC<EditPantryItemModalProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center bg-slate-800/80 border border-slate-700 rounded-xl p-0.5">
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700 transition-colors"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-
-            <span className="px-3 text-white font-extrabold text-sm min-w-[3rem] text-center">
-              {quantity} {t('common.pcs')}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => q + 1)}
-              className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
+          <QuantityStepper
+            alwaysShowUnit
+            quantity={quantity}
+            unit={t('common.pcs')}
+            onDecrement={() => setQuantity((q) => Math.max(1, q - 1))}
+            onIncrement={() => setQuantity((q) => q + 1)}
+          />
         </div>
 
-        {/* Kategoria */}
+        <ExpiryDateField value={expiryDate} onChange={setExpiryDate} voice={voice} />
+
+        <OpenedDateField value={openedDate} onChange={setOpenedDate} />
+
+        {/* Category */}
         <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1">
+          <FieldLabel className="flex items-center gap-1">
             <Tag className="w-3.5 h-3.5 text-cyan-400" />
             {t('pantry.categoryLabel')}
-          </label>
+          </FieldLabel>
 
-          <select
+          <Select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
           >
             {categories.map((cat) => (
               <option key={cat.id} value={cat.name}>
                 {tCategory(cat.name)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
-        {/* Data ważności + głos */}
-        <div className="space-y-1.5">
-          <label className="block text-xs font-semibold text-slate-300 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-amber-400" />
-            {t('pantry.expiryDate')}
-          </label>
+        <PhotoField value={imageUrl} onChange={setImageUrl} />
 
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-            />
-
-            {isSupported && (
-              <button
-                type="button"
-                onClick={toggleListening}
-                className={`p-2.5 rounded-xl transition-all flex items-center gap-1.5 text-xs shrink-0 ${
-                  isListening
-                    ? 'bg-rose-500 text-white border border-rose-400 animate-pulse'
-                    : 'bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700'
-                }`}
-                title={t('pantry.voiceHint')}
-              >
-                <Mic className={`w-4 h-4 ${isListening ? 'text-white' : 'text-emerald-400'}`} />
-                <span className="hidden sm:inline">
-                  {isListening ? t('pantry.listening') : t('pantry.speakDate')}
-                </span>
-              </button>
-            )}
-          </div>
-
-          {isListening && (
-            <div className="p-2.5 rounded-xl bg-slate-950 border border-rose-500/20 text-xs text-rose-300 flex items-start gap-2 animate-fade-in">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <div className="font-semibold break-words">
-                  {spokenTranscript || t('pantry.listening')}
-                </div>
-                {!spokenTranscript && (
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {t('pantry.voiceHint')}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Data otwarcia */}
+        {/* Notes */}
         <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1">
-            <PackageOpen className="w-3.5 h-3.5 text-cyan-400" />
-            {t('pantry.openDateLabel')}
-          </label>
-
-          <input
-            type="date"
-            value={openedDate}
-            onChange={(e) => setOpenedDate(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-          />
-        </div>
-
-        {/* Notatki */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1">
+          <FieldLabel>
             {t('pantry.notes')}
-          </label>
+          </FieldLabel>
 
-          <input
+          <Input
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={language === 'en' ? 'Additional notes...' : 'Dodatkowe uwagi...'}
-            className="w-full px-3.5 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
+            className="py-2"
           />
         </div>
       </form>

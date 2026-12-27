@@ -1,4 +1,18 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { ModalActions } from '../ui/ModalActions';
+import { EmptyState } from '../ui/Panel';
+import { Button } from '../ui/Button';
+import { PageHeader } from '../ui/PageHeader';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { FieldLabel, SearchInput, Textarea } from '../ui/FormControls';
+import {
+  SheetFooter,
+  SheetListEditor,
+  SheetPopover,
+  SheetTextArea,
+  SheetTitleInput,
+} from '../ui/SheetParts';
+import { PhotoField } from '../common/PhotoField';
 import { Recipe } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../contexts/ToastContext';
@@ -6,20 +20,13 @@ import { useLanguage } from '../../language/LanguageContext';
 import { Modal } from '../common/Modal';
 import { LiveEditorsBadge } from '../common/LiveEditorsBadge';
 import { useLiveRefresh, useEditingPresence } from '../../contexts/RealtimeContext';
-import { focusAndKeepVisible } from '../../hooks/useVisualViewport';
 import {
   ChefHat,
   Plus,
-  Trash2,
-  Search,
   Eye,
   EyeOff,
-  X,
   ListChecks,
   StickyNote,
-  ImagePlus,
-  Camera,
-  Image as ImageIcon,
   Loader2,
   Star,
   ShoppingCart,
@@ -28,8 +35,16 @@ import {
   List,
   Copy,
   Download,
-  Check,
 } from 'lucide-react';
+
+const RatingPill: React.FC<{ rating?: number; className?: string }> = ({ rating, className }) => (
+  <span
+    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-extrabold text-amber-300 ${className ?? ''}`}
+  >
+    <Star className="w-3 h-3 fill-current" />
+    {rating || 5}/10
+  </span>
+);
 
 type RecipeWithExtras = Recipe & {
   imageUrl?: string | null;
@@ -139,7 +154,7 @@ const compressRecipeImage = async (file: File): Promise<string> => {
   return result;
 };
 
-// Funkcja generowania wysokiej jakości karty przepisu jako obrazu PNG (High-DPI)
+// Renders a high-quality recipe card as a PNG image (high-DPI)
 const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' | 'en' = 'pl'): Promise<Blob> => {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
@@ -150,7 +165,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
 
   const items = parseIngredients(recipe.ingredients);
 
-  // Funkcja pomocnicza do łamania wierszy tekstu
+  // Helper that wraps text into lines
   const wrapText = (text: string, font: string, maxWidth: number): string[] => {
     ctx.font = font;
     const lines: string[] = [];
@@ -185,50 +200,50 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
     ? wrapText(recipe.notes, '22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', contentWidth - 60)
     : [];
 
-  // Obliczanie dynamicznej wysokości całego obrazu
+  // Compute the total image height dynamically
   let totalHeight = padding * 2;
   const heroImageHeight = recipe.imageUrl ? 520 : 0;
   if (heroImageHeight) totalHeight += heroImageHeight + 40;
 
-  totalHeight += 70; // Tytuł
-  totalHeight += 50; // Ocena i liczba składników
+  totalHeight += 70; // Title
+  totalHeight += 50; // Rating and ingredient count
   totalHeight += 40; // Separator
 
   if (items.length > 0) {
-    totalHeight += 60; // Nagłówek składników
+    totalHeight += 60; // Ingredients heading
     totalHeight += items.length * 38 + 30;
   }
 
   if (instructionLines.length > 0) {
-    totalHeight += 60; // Nagłówek instrukcji
+    totalHeight += 60; // Instructions heading
     totalHeight += instructionLines.length * 36 + 30;
   }
 
   if (notesLines.length > 0) {
-    totalHeight += 60; // Nagłówek uwag
-    totalHeight += notesLines.length * 34 + 60; // Ramka uwag
+    totalHeight += 60; // Notes heading
+    totalHeight += notesLines.length * 34 + 60; // Notes box
   }
 
-  totalHeight += 70; // Stopka
+  totalHeight += 70; // Footer
 
   canvas.width = width;
   canvas.height = totalHeight;
 
-  // Tło gradientowe
+  // Gradient background
   const bgGrad = ctx.createLinearGradient(0, 0, 0, totalHeight);
   bgGrad.addColorStop(0, '#090d16');
   bgGrad.addColorStop(1, '#0f172a');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, totalHeight);
 
-  // Zewnętrzna subtelna ramka
+  // Subtle outer border
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 3;
   ctx.strokeRect(10, 10, width - 20, totalHeight - 20);
 
   let curY = padding;
 
-  // Rysowanie zdjęcia z zachowaniem proporcji i centrowaniem (object-fit: cover)
+  // Draw the photo keeping its aspect ratio, centred (object-fit: cover)
   if (recipe.imageUrl) {
     try {
       const img = new Image();
@@ -256,7 +271,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
         ctx.drawImage(img, sx, sy, sWidth, sHeight, padding, curY, contentWidth, targetH);
         ctx.restore();
 
-        // Obramowanie zdjęcia
+        // Photo border
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -268,13 +283,13 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
     } catch (e) {}
   }
 
-  // Tytuł przepisu
+  // Recipe title
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillText(recipe.name, padding, curY + 36);
   curY += 60;
 
-  // Ocena i Liczba składników
+  // Rating and ingredient count
   ctx.fillStyle = '#10b981';
   ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   const ratingLabel = language === 'en' ? 'Rating' : 'Ocena';
@@ -293,7 +308,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
   ctx.stroke();
   curY += 35;
 
-  // Składniki
+  // Ingredients
   if (items.length > 0) {
     ctx.fillStyle = '#34d399';
     ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -312,7 +327,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
     curY += 20;
   }
 
-  // Sposób przygotowania
+  // Instructions
   if (instructionLines.length > 0) {
     ctx.fillStyle = '#38bdf8';
     ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -328,7 +343,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
     curY += 20;
   }
 
-  // Uwagi
+  // Notes
   if (notesLines.length > 0) {
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -354,7 +369,7 @@ const generateRecipeImageBlob = async (recipe: RecipeWithExtras, language: 'pl' 
     curY += boxH + 25;
   }
 
-  // Stopka
+  // Footer
   ctx.fillStyle = '#64748b';
   ctx.font = '20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillText(
@@ -379,7 +394,7 @@ export const RecipesView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
 
-  // Widok: pełny (karty) lub kompaktowy
+  // View: full (cards) or compact
   const [viewMode, setViewMode] = useState<'full' | 'compact'>(() => {
     try {
       return (localStorage.getItem('pantry_recipes_view_mode') as 'full' | 'compact') || 'full';
@@ -400,14 +415,13 @@ export const RecipesView: React.FC = () => {
   const [name, setName] = useState('');
   const [instructions, setInstructions] = useState('');
   const [ingredients, setIngredients] = useState<string[]>([]);
-  const [newIngredient, setNewIngredient] = useState('');
   const [notes, setNotes] = useState('');
   const [showNotesField, setShowNotesField] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [isImageProcessing, setIsImageProcessing] = useState(false);
 
-  // Snapshot do śledzenia isDirty
+  // Snapshot used to track isDirty
   const [initialSnapshot, setInitialSnapshot] = useState<{
     name: string;
     instructions: string;
@@ -432,20 +446,16 @@ export const RecipesView: React.FC = () => {
     imageUrl !== initialSnapshot.imageUrl ||
     rating !== initialSnapshot.rating;
 
-  // Udostępnianie
+  // Sharing
   const [sharingRecipe, setSharingRecipe] = useState<RecipeWithExtras | null>(null);
   const [isSharingImage, setIsSharingImage] = useState(false);
 
-  // Lista zakupów z przepisu
+  // Shopping list built from the recipe
   const [shoppingRecipeId, setShoppingRecipeId] = useState<string | null>(null);
   const [shoppingRecipe, setShoppingRecipe] = useState<RecipeWithExtras | null>(null);
   const [availableIngredients, setAvailableIngredients] = useState<string[]>([]);
   const [missingIngredients, setMissingIngredients] = useState<string[]>([]);
   const [isShoppingChoiceOpen, setIsShoppingChoiceOpen] = useState(false);
-
-  const ingredientInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const fetchRecipes = async () => {
     setIsLoading(true);
@@ -471,7 +481,6 @@ export const RecipesView: React.FC = () => {
     setName('');
     setInstructions('');
     setIngredients([]);
-    setNewIngredient('');
     setNotes('');
     setShowNotesField(false);
     setImageUrl(null);
@@ -485,8 +494,6 @@ export const RecipesView: React.FC = () => {
       imageUrl: null,
       rating: 5,
     });
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
 
   const handleOpenAdd = () => {
@@ -500,7 +507,6 @@ export const RecipesView: React.FC = () => {
     setName(recipe.name);
     setInstructions(recipe.instructions || '');
     setIngredients(ings);
-    setNewIngredient('');
     setNotes(recipe.notes || '');
     setShowNotesField(Boolean(recipe.notes));
     setImageUrl(recipe.imageUrl || null);
@@ -514,51 +520,7 @@ export const RecipesView: React.FC = () => {
       imageUrl: recipe.imageUrl || null,
       rating: recipe.rating || 5,
     });
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
     setIsModalOpen(true);
-  };
-
-  const handleAddIngredient = () => {
-    if (!newIngredient.trim()) return;
-    setIngredients((prev) => [...prev, newIngredient.trim()]);
-    setNewIngredient('');
-    window.setTimeout(() => focusAndKeepVisible(ingredientInputRef.current), 0);
-  };
-
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      setIsImageProcessing(true);
-      const compressed = await compressRecipeImage(file);
-      setImageUrl(compressed);
-      showToast(
-        language === 'en'
-          ? 'Image processed successfully.'
-          : 'Zdjęcie zostało przygotowane.',
-        'success'
-      );
-    } catch (error: any) {
-      showToast(
-        error?.message ||
-          (language === 'en'
-            ? 'Failed to process image.'
-            : 'Nie udało się przygotować zdjęcia.'),
-        'error'
-      );
-    } finally {
-      setIsImageProcessing(false);
-      if (cameraInputRef.current) cameraInputRef.current.value = '';
-      if (galleryInputRef.current) galleryInputRef.current.value = '';
-    }
-  };
-
-  const handleRemoveImage = () => {
-    setImageUrl(null);
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -640,7 +602,7 @@ export const RecipesView: React.FC = () => {
     }
   };
 
-  // Udostępnianie jako tekst
+  // Share as text
   const formatRecipeText = (recipe: RecipeWithExtras): string => {
     const items = parseIngredients(recipe.ingredients);
     let text = `🍽️ ${recipe.name} (${language === 'en' ? 'Rating' : 'Ocena'}: ${recipe.rating || 5}/10 ⭐)\n\n`;
@@ -721,7 +683,7 @@ export const RecipesView: React.FC = () => {
         }
       }
 
-      // Pobieranie pliku graficznego
+      // Download the image file
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -877,81 +839,50 @@ export const RecipesView: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            <ChefHat className="w-6 h-6 text-emerald-400" />
-            {t('recipes.title')}
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {language === 'en'
-              ? 'Save recipes, ingredients list, photos, rating, and notes'
-              : 'Zapisuj przepisy, listę składników, zdjęcia, ocenę i opcjonalne uwagi'}
-          </p>
-        </div>
+      <PageHeader
+        icon={<ChefHat />}
+        title={t('recipes.title')}
+        subtitle={
+          language === 'en'
+            ? 'Save recipes, ingredients list, photos, rating, and notes'
+            : 'Zapisuj przepisy, listę składników, zdjęcia, ocenę i opcjonalne uwagi'
+        }
+        actions={
+          <>
+            {/* View switch: full vs compact */}
+            <SegmentedControl
+              size="icon"
+              className="rounded-2xl bg-slate-900"
+              value={viewMode}
+              onChange={handleToggleViewMode}
+              options={[
+                { value: 'full', label: <LayoutGrid className="w-4 h-4" />, title: t('recipes.viewFull') },
+                { value: 'compact', label: <List className="w-4 h-4" />, title: t('recipes.viewCompact') },
+              ]}
+            />
+            <Button variant="primary" icon={<Plus className="w-4 h-4 stroke-[2.5]" />} collapseLabel onClick={handleOpenAdd}>
+              {t('recipes.addRecipe')}
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Przełącznik widoku: Pełny vs Kompaktowy */}
-          <div className="flex items-center bg-slate-900 border border-slate-800 rounded-2xl p-0.5 shadow-md">
-            <button
-              type="button"
-              onClick={() => handleToggleViewMode('full')}
-              className={`p-2 rounded-xl transition-all ${
-                viewMode === 'full'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title={t('recipes.viewFull')}
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleViewMode('compact')}
-              className={`p-2 rounded-xl transition-all ${
-                viewMode === 'compact'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title={t('recipes.viewCompact')}
-            >
-              <List className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-950/40 transition-all"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span className="hidden sm:inline">{t('recipes.addRecipe')}</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('recipes.searchPlaceholder')}
-          className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-white text-xs sm:text-sm placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
-        />
-      </div>
+      <SearchInput
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder={t('recipes.searchPlaceholder')}
+      />
 
       {isLoading ? (
         <div className="py-16 text-center text-slate-500 text-sm">{t('common.loading')}</div>
       ) : filteredRecipes.length === 0 ? (
-        <div className="py-16 text-center text-slate-500 text-sm bg-slate-900/40 rounded-3xl border border-slate-800/60 p-6 space-y-2">
-          <ChefHat className="w-10 h-10 text-slate-600 mx-auto" />
-          <h3 className="text-base font-bold text-white">{t('recipes.emptyTitle')}</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            {t('recipes.emptyDesc')}
-          </p>
-        </div>
+        <EmptyState
+          icon={<ChefHat className="w-10 h-10 text-slate-600 mx-auto" />}
+          title={t('recipes.emptyTitle')}
+          description={t('recipes.emptyDesc')}
+        />
       ) : viewMode === 'compact' ? (
-        /* Widok Kompaktowy */
+        /* Compact view */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {filteredRecipes.map((recipe) => {
             const items = parseIngredients(recipe.ingredients);
@@ -962,7 +893,7 @@ export const RecipesView: React.FC = () => {
                 onClick={() => handleOpenEdit(recipe)}
                 className="rounded-2xl border border-slate-800 bg-slate-900/80 hover:bg-slate-900 hover:border-slate-700/80 shadow-md p-3 flex items-center gap-3 cursor-pointer select-none transition-all hover:scale-[1.01]"
               >
-                {/* Zdjęcie miniatura */}
+                {/* Thumbnail */}
                 <div className="w-14 h-14 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
                   {recipe.imageUrl ? (
                     <img src={recipe.imageUrl} alt={recipe.name} className="w-full h-full object-cover" loading="lazy" />
@@ -971,21 +902,18 @@ export const RecipesView: React.FC = () => {
                   )}
                 </div>
 
-                {/* Informacje: Nazwa, Składniki, Ocena */}
+                {/* Info: name, ingredients, rating */}
                 <div className="min-w-0 flex-1">
                   <h4 className="font-extrabold text-white text-sm truncate leading-snug">{recipe.name}</h4>
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-[11px] text-slate-400 font-medium">
                       {items.length} {language === 'en' ? (items.length === 1 ? 'ingredient' : 'ingredients') : (items.length === 1 ? 'składnik' : 'składników')}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-extrabold text-amber-300">
-                      <Star className="w-2.5 h-2.5 fill-current" />
-                      {recipe.rating || 5}/10
-                    </span>
+                    <RatingPill rating={recipe.rating} />
                   </div>
                 </div>
 
-                {/* Akcje: Udostępnij */}
+                {/* Actions: share */}
                 <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
@@ -993,7 +921,7 @@ export const RecipesView: React.FC = () => {
                       e.stopPropagation();
                       setSharingRecipe(recipe);
                     }}
-                    className="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-colors"
+                    className="p-2.5 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-colors"
                     title={t('recipes.shareTitle')}
                   >
                     <Share2 className="w-4 h-4" />
@@ -1004,7 +932,7 @@ export const RecipesView: React.FC = () => {
           })}
         </div>
       ) : (
-        /* Widok Pełny (Karty) */
+        /* Full view (cards) */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredRecipes.map((recipe) => {
             const items = parseIngredients(recipe.ingredients);
@@ -1015,67 +943,77 @@ export const RecipesView: React.FC = () => {
               <article
                 key={recipe.id}
                 onClick={() => handleOpenEdit(recipe)}
-                className="rounded-3xl border border-slate-800 bg-slate-900/80 hover:bg-slate-900 hover:border-slate-700/80 shadow-lg overflow-hidden flex flex-col cursor-pointer select-none transition-all hover:scale-[1.01]"
+                className="group rounded-3xl border border-slate-800 bg-slate-900/80 hover:bg-slate-900 hover:border-slate-700 shadow-lg overflow-hidden flex flex-col cursor-pointer select-none transition-all hover:-translate-y-0.5"
               >
                 {recipe.imageUrl && (
-                  <div className="w-full aspect-[16/9] bg-slate-950 overflow-hidden">
+                  <div className="relative w-full aspect-[16/9] bg-slate-950 overflow-hidden">
                     <img src={recipe.imageUrl} alt={recipe.name} className="w-full h-full object-cover" loading="lazy" />
+                    {/* Rating and share sit on the photo */}
+                    <div className="absolute inset-x-0 top-0 p-3 flex items-start justify-between" onClick={(e) => e.stopPropagation()}>
+                      <RatingPill rating={recipe.rating} className="bg-slate-950/80 border-amber-500/40" />
+                      <button
+                        type="button"
+                        onClick={() => setSharingRecipe(recipe)}
+                        className="w-9 h-9 flex items-center justify-center rounded-full bg-slate-950/80 text-slate-100 hover:text-emerald-400 transition-colors"
+                        title={t('recipes.shareTitle')}
+                        aria-label={t('recipes.shareTitle')}
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 <div className="p-4 sm:p-5 flex flex-col gap-3 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="font-extrabold text-base text-white tracking-tight">{recipe.name}</h3>
+                      <h3 className="font-extrabold text-lg text-white tracking-tight leading-snug break-words">{recipe.name}</h3>
                       <LiveEditorsBadge entityType="recipe" entityId={recipe.id} className="mt-1" />
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
-                        <p className="text-[11px] text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                        {!recipe.imageUrl && <RatingPill rating={recipe.rating} />}
+                        <span className="text-[11px] text-slate-400 font-medium">
                           {items.length} {language === 'en' ? (items.length === 1 ? 'ingredient' : 'ingredients') : (items.length === 1 ? 'składnik' : 'składników')}
-                        </p>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] font-bold text-amber-300">
-                          <Star className="w-3 h-3 fill-current" />
-                          {recipe.rating || 5}/10
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {!recipe.imageUrl && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSharingRecipe(recipe);
                         }}
-                        className="p-1.5 text-slate-400 hover:text-emerald-400 rounded-xl hover:bg-slate-800 transition-colors"
+                        className="w-9 h-9 -mr-1 -mt-1 shrink-0 flex items-center justify-center text-slate-400 hover:text-emerald-400 rounded-xl hover:bg-slate-800 transition-colors"
                         title={t('recipes.shareTitle')}
+                        aria-label={t('recipes.shareTitle')}
                       >
                         <Share2 className="w-4 h-4" />
                       </button>
-                    </div>
+                    )}
                   </div>
 
+                  {/* Ingredients as chips (the rest is in the editor) */}
                   {items.length > 0 && (
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-400 mb-1.5 flex items-center gap-1.5">
-                        <ListChecks className="w-3.5 h-3.5" />
-                        {t('recipes.ingredientsLabel')}
-                      </div>
-                      <ul className="space-y-1">
-                        {items.map((item, index) => (
-                          <li key={`${recipe.id}-ing-${index}`} className="text-xs text-slate-300 flex gap-2">
-                            <span className="text-emerald-400">•</span>
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
+                    <div className="flex flex-wrap gap-1.5">
+                      {items.slice(0, 6).map((item, index) => (
+                        <span
+                          key={`${recipe.id}-ing-${index}`}
+                          className="max-w-[11rem] truncate px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-medium text-emerald-200"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                      {items.length > 6 && (
+                        <span className="px-2.5 py-1 rounded-full bg-slate-800 text-[11px] font-bold text-slate-400">
+                          +{items.length - 6}
+                        </span>
+                      )}
                     </div>
                   )}
 
                   {recipe.instructions && (
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">{t('recipes.instructionsLabel')}</div>
-                      <p className="text-xs text-slate-300 whitespace-pre-line leading-relaxed">{recipe.instructions}</p>
-                    </div>
+                    <p className="text-sm text-slate-300 whitespace-pre-line leading-relaxed line-clamp-3">{recipe.instructions}</p>
                   )}
 
                   {recipe.notes && (
@@ -1099,17 +1037,17 @@ export const RecipesView: React.FC = () => {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={(e) => handlePrepareShoppingList(e, recipe)}
+                  <Button
+                    fullWidth
+                    className="mt-auto"
+                    icon={isCreatingList ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <ShoppingCart className="w-4 h-4 text-emerald-400" />}
                     disabled={isCreatingList || items.length === 0}
-                    className="mt-auto w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold transition-colors disabled:opacity-40"
+                    onClick={(e) => handlePrepareShoppingList(e, recipe)}
                   >
-                    {isCreatingList ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <ShoppingCart className="w-4 h-4 text-emerald-400" />}
                     {isCreatingList
                       ? (language === 'en' ? 'Checking pantry...' : 'Sprawdzanie składników...')
                       : t('recipes.makeShoppingList')}
-                  </button>
+                  </Button>
                 </div>
               </article>
             );
@@ -1117,7 +1055,7 @@ export const RecipesView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Udostępniania Przepisu */}
+      {/* Share recipe modal */}
       <Modal
         isOpen={!!sharingRecipe}
         onClose={() => {
@@ -1221,7 +1159,7 @@ export const RecipesView: React.FC = () => {
         )}
       </Modal>
 
-      {/* Modal Tworzenia / Edycji Przepisu */}
+      {/* Create / edit recipe modal */}
       <Modal
         isOpen={isModalOpen}
         onClose={() => {
@@ -1230,280 +1168,135 @@ export const RecipesView: React.FC = () => {
         }}
         title={editingRecipe ? (language === 'en' ? 'Edit Recipe' : 'Edytuj przepis') : t('recipes.addRecipe')}
         maxWidth="lg"
+        tall
         isDirty={isDirty}
         headerActions={
-          <div className="flex items-center gap-2 mr-1">
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(false)}
-              disabled={isImageProcessing}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-xs font-semibold transition-colors disabled:opacity-40"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              form="recipe-edit-form"
-              disabled={isImageProcessing}
-              className="px-3 sm:px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
-            >
-              {isImageProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-              {editingRecipe ? t('common.save') : (language === 'en' ? 'Create' : 'Utwórz')}
-            </button>
-          </div>
+          <ModalActions
+            formId="recipe-edit-form"
+            submitLabel={editingRecipe ? t('common.save') : language === 'en' ? 'Create' : 'Utwórz'}
+            isSubmitting={isImageProcessing}
+            onCancel={() => setIsModalOpen(false)}
+          />
         }
       >
-        <form id="recipe-edit-form" onSubmit={handleSave} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">{t('recipes.recipeNameLabel')}</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={language === 'en' ? 'e.g. Spaghetti Bolognese' : 'np. Zupa pomidorowa'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-              autoFocus={!editingRecipe}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-slate-300">{t('recipes.ratingLabel')}</label>
-              <span className="text-xs font-extrabold text-emerald-400">
-                {rating}/10
-              </span>
-            </div>
-
-            <div className="grid grid-cols-10 gap-1.5">
-              {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => {
-                const selected = value === rating;
-                const filled = value <= rating;
-
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setRating(value)}
-                    className={`aspect-square rounded-xl text-xs font-extrabold border transition-all ${
-                      selected
-                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-950/40 scale-105'
-                        : filled
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
-                          : 'bg-slate-800 text-slate-500 border-slate-700 hover:text-white hover:border-slate-600'
-                    }`}
-                    title={`${language === 'en' ? 'Rating' : 'Ocena'} ${value}/10`}
-                  >
-                    {value}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex justify-between text-[10px] text-slate-500 px-0.5">
-              <span>{t('recipes.ratingPoor')}</span>
-              <span>{t('recipes.ratingGreat')}</span>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-300">{t('recipes.recipePhoto')}</label>
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleImageChange}
-              className="hidden"
-            />
-            <input
-              ref={galleryInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleImageChange}
-              className="hidden"
-            />
-
-            {imageUrl ? (
-              <div className="space-y-2">
-                <div className="relative w-full aspect-[16/9] rounded-2xl overflow-hidden bg-slate-950 border border-slate-700">
-                  <img src={imageUrl} alt="Recipe preview" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    disabled={isImageProcessing}
-                    className="absolute top-2 right-2 p-2 rounded-xl bg-slate-950/90 backdrop-blur-md border border-slate-700 text-slate-200 hover:text-rose-400 transition-colors disabled:opacity-50"
-                    title={t('recipes.removePhoto')}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    disabled={isImageProcessing}
-                    className="flex-1 min-w-[130px] px-3.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
-                  >
-                    {isImageProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5 text-emerald-400" />}
-                    {isImageProcessing ? (language === 'en' ? 'Processing...' : 'Przetwarzanie...') : t('recipes.takePhoto')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => galleryInputRef.current?.click()}
-                    disabled={isImageProcessing}
-                    className="flex-1 min-w-[130px] px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5 text-slate-300" />
-                    {t('recipes.chooseGallery')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    disabled={isImageProcessing}
-                    className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 font-bold text-xs disabled:opacity-50 transition-colors"
-                  >
-                    {t('recipes.removePhoto')}
-                  </button>
-                </div>
+        <form id="recipe-edit-form" onSubmit={handleSave} className="flex-1 flex flex-col gap-4">
+          {/* Same sheet as notes: title and text sit directly on the background */}
+          <div className="flex-1 flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <SheetTitleInput
+                  value={name}
+                  onChange={setName}
+                  placeholder={language === 'en' ? 'e.g. Spaghetti Bolognese' : 'np. Zupa pomidorowa'}
+                  ariaLabel={t('recipes.recipeNameLabel')}
+                  autoFocus={!editingRecipe}
+                />
               </div>
-            ) : (
-              <div className="p-4 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/50 flex flex-col items-center justify-center gap-3">
-                {isImageProcessing ? (
-                  <div className="flex flex-col items-center gap-2 py-4">
-                    <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-                    <span className="text-xs font-bold text-slate-300">
-                      {language === 'en' ? 'Processing image...' : 'Przetwarzanie zdjęcia...'}
-                    </span>
-                  </div>
-                ) : (
+
+              {/* Rating: one button with the current value, the scale opens on tap */}
+              <SheetPopover
+                title={`${t('recipes.ratingLabel')}: ${rating}/10`}
+                triggerClassName="w-auto px-2.5 gap-1"
+                trigger={
                   <>
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <ImagePlus className="w-6 h-6 text-emerald-400" />
-                      <span className="text-xs font-bold text-slate-300">
-                        {language === 'en' ? 'Add photo to recipe' : 'Dodaj zdjęcie do przepisu'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 w-full max-w-sm">
-                      <button
-                        type="button"
-                        onClick={() => cameraInputRef.current?.click()}
-                        className="flex-1 min-w-[130px] px-4 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Camera className="w-4 h-4 text-emerald-400" />
-                        {t('recipes.takePhoto')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => galleryInputRef.current?.click()}
-                        className="flex-1 min-w-[130px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <ImageIcon className="w-4 h-4 text-slate-300" />
-                        {t('recipes.chooseGallery')}
-                      </button>
-                    </div>
-                    <span className="text-[10px] text-slate-500">JPG, PNG, WEBP • max 15 MB</span>
+                    <Star className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-xs font-extrabold text-white">{rating}</span>
                   </>
+                }
+              >
+                {(close) => (
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-[11px] text-slate-500 px-0.5">
+                      <span>{t('recipes.ratingPoor')}</span>
+                      <span>{t('recipes.ratingGreat')}</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => {
+                            setRating(value);
+                            close();
+                          }}
+                          aria-pressed={value === rating}
+                          className={`w-9 h-9 rounded-xl text-xs font-extrabold border transition-all ${
+                            value === rating
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                              : value < rating
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                                : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white hover:border-slate-600'
+                          }`}
+                        >
+                          {value}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
-              </div>
-            )}
-
-            <p className="text-[10px] text-slate-500">
-              {language === 'en'
-                ? 'Photo will be automatically resized and compressed before saving.'
-                : 'Zdjęcie zostanie automatycznie zmniejszone i skompresowane przed zapisaniem.'}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-300">{t('recipes.ingredientsLabel')}</label>
-            <div className="flex gap-2">
-              <input
-                ref={ingredientInputRef}
-                type="text"
-                value={newIngredient}
-                onChange={(e) => setNewIngredient(e.target.value)}
-                enterKeyHint="enter"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddIngredient();
-                  }
-                }}
-                placeholder={t('recipes.ingredientPlaceholder')}
-                className="flex-1 px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
-              />
-              <button
-                type="button"
-                onClick={handleAddIngredient}
-                className="px-4 py-2 bg-emerald-500 text-slate-950 font-bold text-xs rounded-xl hover:bg-emerald-400"
-              >
-                {t('recipes.addIngredientBtn')}
-              </button>
+              </SheetPopover>
             </div>
-            <div className="space-y-1.5 overflow-y-auto">
-              {ingredients.map((item, index) => (
-                <div
-                  key={`${item}-${index}`}
-                  className="flex items-center justify-between p-2 rounded-xl bg-slate-800/80 border border-slate-700 text-xs"
-                >
-                  <span className="text-white truncate flex-1">{item}</span>
-                  <button
-                    type="button"
-                    onClick={() => setIngredients((prev) => prev.filter((_, i) => i !== index))}
-                    className="text-slate-500 hover:text-rose-400 p-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">{t('recipes.instructionsLabel')}</label>
-            <textarea
-              rows={6}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              placeholder={t('recipes.instructionsPlaceholder')}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
+            <PhotoField
+              value={imageUrl ?? ''}
+              onChange={(value) => setImageUrl(value || null)}
+              compress={compressRecipeImage}
+              onBusyChange={setIsImageProcessing}
+              successMessage={language === 'en' ? 'Image processed successfully.' : 'Zdjęcie zostało przygotowane.'}
+              hint={
+                language === 'en'
+                  ? 'Photo will be automatically resized and compressed before saving.'
+                  : 'Zdjęcie zostanie automatycznie zmniejszone i skompresowane przed zapisaniem.'
+              }
             />
-          </div>
 
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowNotesField((prev) => !prev)}
-              className="text-xs font-semibold text-amber-300 hover:text-amber-200 flex items-center gap-1.5"
-            >
-              <StickyNote className="w-3.5 h-3.5" />
-              {showNotesField ? t('recipes.hideNotes') : t('recipes.showNotes')}
-            </button>
-            {showNotesField && (
-              <textarea
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t('recipes.notesPlaceholder')}
-                className="mt-2 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-amber-500/30 text-white text-sm focus:outline-none focus:border-amber-400"
+            <SheetListEditor
+              items={ingredients.map((text, index) => ({ id: String(index), text }))}
+              onChange={(items) => setIngredients(items.map((item) => item.text))}
+              label={t('recipes.ingredientsLabel')}
+              itemPlaceholder={language === 'en' ? 'Ingredient...' : 'Składnik...'}
+              newItemPlaceholder={t('recipes.ingredientPlaceholder')}
+              addLabel={t('common.add')}
+            />
+
+            <div className="flex-1 flex flex-col gap-2">
+              <FieldLabel className="mb-0">{t('recipes.instructionsLabel')}</FieldLabel>
+              <SheetTextArea
+                value={instructions}
+                onChange={setInstructions}
+                placeholder={t('recipes.instructionsPlaceholder')}
+                ariaLabel={t('recipes.instructionsLabel')}
               />
-            )}
-          </div>
+            </div>
 
-          {/* Opcja usuwania przepisu wewnątrz modala */}
-          {editingRecipe && (
-            <div className="pt-3 border-t border-slate-800 flex justify-between items-center">
+            <div>
               <button
                 type="button"
-                onClick={handleDeleteInModal}
-                className="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
+                onClick={() => setShowNotesField((prev) => !prev)}
+                className="text-xs font-semibold text-amber-300 hover:text-amber-200 flex items-center gap-1.5"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                {language === 'en' ? 'Delete this recipe' : 'Usuń ten przepis'}
+                <StickyNote className="w-3.5 h-3.5" />
+                {showNotesField ? t('recipes.hideNotes') : t('recipes.showNotes')}
               </button>
+              {showNotesField && (
+                <Textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder={t('recipes.notesPlaceholder')}
+                  className="mt-2 border-amber-500/30 focus:border-amber-400"
+                />
+              )}
             </div>
+          </div>
+
+          {editingRecipe && (
+            <SheetFooter
+              createdAt={editingRecipe.createdAt}
+              updatedAt={editingRecipe.updatedAt}
+              deleteLabel={t('common.delete')}
+              onDelete={handleDeleteInModal}
+            />
           )}
         </form>
       </Modal>
@@ -1550,24 +1343,21 @@ export const RecipesView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={() => shoppingRecipe && createShoppingListFromRecipe(shoppingRecipe, missingIngredients)}
               disabled={!shoppingRecipe || shoppingRecipeId !== null || missingIngredients.length === 0}
-              className="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold disabled:opacity-40"
             >
               {language === 'en' ? `Missing only (${missingIngredients.length})` : `Tylko brakujące (${missingIngredients.length})`}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => shoppingRecipe && createShoppingListFromRecipe(shoppingRecipe, parseIngredients(shoppingRecipe.ingredients))}
               disabled={!shoppingRecipe || shoppingRecipeId !== null}
-              className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold disabled:opacity-40"
             >
               {language === 'en'
                 ? `Add all (${shoppingRecipe ? parseIngredients(shoppingRecipe.ingredients).length : 0})`
                 : `Dodaj wszystkie (${shoppingRecipe ? parseIngredients(shoppingRecipe.ingredients).length : 0})`}
-            </button>
+            </Button>
           </div>
 
           <button

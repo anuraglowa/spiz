@@ -1,4 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { translateApiMessage } from '../../language/apiMessages';
+import { PageHeader } from '../ui/PageHeader';
+import { FieldLabel, Input, Select } from '../ui/FormControls';
+import { Button } from '../ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePantry } from '../../contexts/PantryContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -7,6 +11,10 @@ import { api, BarcodeProviderKey, BarcodeSourceConfig } from '../../services/api
 import { User, UserRole, NavItemConfig, SystemUser, SystemHousehold } from '../../types';
 import {
   DEFAULT_NAV_ITEMS,
+  getStartScreenOptions,
+  persistStartTab,
+  readStoredStartTab,
+  resolveStartTab,
   loadNavConfig,
   persistNavConfig,
 } from '../../utils/navConfig';
@@ -55,7 +63,7 @@ import {
 } from 'lucide-react';
 
 /* -------------------------------------------------------------------------- */
-/*  Stałe                                                                     */
+/*  Constants                                                                 */
 /* -------------------------------------------------------------------------- */
 
 const BARCODE_PROVIDER_OPTIONS: Array<{
@@ -119,6 +127,7 @@ type SectionId =
   | 'appearance'
   | 'navigation'
   | 'install'
+  | 'account'
   | 'general'
   | 'members'
   | 'categories'
@@ -130,10 +139,10 @@ type SectionId =
 type SectionGroup = 'app' | 'household' | 'system';
 
 /* -------------------------------------------------------------------------- */
-/*  Małe komponenty układu                                                    */
+/*  Small layout components                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** Karta grupująca wiersze ustawień (wiersze rozdzielone cienką linią). */
+/** Card grouping settings rows (rows are separated by a thin line). */
 const SettingsCard: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,
   className = '',
@@ -145,7 +154,7 @@ const SettingsCard: React.FC<{ children: React.ReactNode; className?: string }> 
   </div>
 );
 
-/** Pojedynczy wiersz: opis po lewej, kontrolka po prawej (na mobile pod spodem). */
+/** Single row: description on the left, control on the right (below it on phones). */
 const SettingsRow: React.FC<{
   title: React.ReactNode;
   description?: React.ReactNode;
@@ -167,9 +176,9 @@ const SettingsRow: React.FC<{
 );
 
 /**
- * Pole ustawienia z układem „pionowym": nagłówek (ikona + tytuł + opis),
- * a pod nim kontrolki wyrównane do tekstu. Dobre dla formularzy i kodów,
- * które potrzebują więcej miejsca niż wiersz SettingsRow.
+ * Setting field with a "vertical" layout: header (icon + title + description),
+ * with the controls aligned to the text below it. Good for forms and codes
+ * that need more room than a SettingsRow.
  */
 const SettingsField: React.FC<{
   title: React.ReactNode;
@@ -196,7 +205,7 @@ const SettingsField: React.FC<{
   </div>
 );
 
-/** Pełnoszerokościowy blok wewnątrz karty (listy, siatki). */
+/** Full-width block inside a card (lists, grids). */
 const SettingsBlock: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="p-4 sm:p-5 space-y-3">{children}</div>
 );
@@ -239,7 +248,7 @@ const useIsDesktop = () => {
 };
 
 /* -------------------------------------------------------------------------- */
-/*  Główny komponent                                                          */
+/*  Main component                                                            */
 /* -------------------------------------------------------------------------- */
 
 export const HouseholdSettingsView: React.FC = () => {
@@ -253,6 +262,11 @@ export const HouseholdSettingsView: React.FC = () => {
 
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
 
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+
   const [members, setMembers] = useState<User[]>([]);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [inviteCodeInput, setInviteCodeInput] = useState('');
@@ -263,7 +277,7 @@ export const HouseholdSettingsView: React.FC = () => {
   const [systemLoading, setSystemLoading] = useState(false);
   const [newSystemHouseholdName, setNewSystemHouseholdName] = useState('');
 
-  // Instalacja PWA
+  // PWA install
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -281,17 +295,25 @@ export const HouseholdSettingsView: React.FC = () => {
     getStoredAccentTheme()
   );
 
-  // Źródła EAN
+  // EAN sources
   const [barcodeSources, setBarcodeSources] = useState<BarcodeSourceConfig[]>([]);
   const [barcodeSourcesLoading, setBarcodeSourcesLoading] = useState(true);
   const [barcodeSourcesSaving, setBarcodeSourcesSaving] = useState(false);
 
-  // Nawigacja
+  // Navigation
   const [navConfig, setNavConfig] = useState<NavItemConfig[]>(() =>
     loadNavConfig()
   );
 
-  /* ------------------------------ Nawigacja -------------------------------- */
+  const [storedStartTab, setStoredStartTab] = useState<string | null>(readStoredStartTab);
+
+  /* ------------------------------ Navigation ------------------------------- */
+
+  const handleStartTabChange = (id: string) => {
+    persistStartTab(id);
+    setStoredStartTab(id);
+    showToast(t('settings.navBarSavedToast'), 'success');
+  };
 
   const saveNavConfig = (newConfig: NavItemConfig[]) => {
     setNavConfig(newConfig);
@@ -329,7 +351,7 @@ export const HouseholdSettingsView: React.FC = () => {
     saveNavConfig(DEFAULT_NAV_ITEMS);
   };
 
-  /* -------------------------------- Motyw ---------------------------------- */
+  /* -------------------------------- Theme ---------------------------------- */
 
   const handleAccentThemeChange = (themeId: AccentThemeId) => {
     setAccentTheme(themeId);
@@ -347,7 +369,7 @@ export const HouseholdSettingsView: React.FC = () => {
     handleAccentThemeChange('emerald');
   };
 
-  /* ------------------------------ Instalacja PWA --------------------------- */
+  /* ------------------------------ PWA install ------------------------------ */
 
   const handleNativeInstall = async () => {
     if (!installPrompt) return;
@@ -357,7 +379,7 @@ export const HouseholdSettingsView: React.FC = () => {
     setInstallPrompt(null);
   };
 
-  /* ------------------------------ Źródła EAN ------------------------------- */
+  /* ------------------------------ EAN sources ------------------------------ */
 
   const fetchBarcodeSources = async () => {
     try {
@@ -539,7 +561,7 @@ export const HouseholdSettingsView: React.FC = () => {
     }
   };
 
-  /* ------------------------------- Członkowie ------------------------------ */
+  /* -------------------------------- Members -------------------------------- */
 
   const fetchMembers = async () => {
     try {
@@ -550,7 +572,7 @@ export const HouseholdSettingsView: React.FC = () => {
     }
   };
 
-  /* -------------------------------- Efekty --------------------------------- */
+  /* -------------------------------- Effects -------------------------------- */
 
   useEffect(() => {
     fetchMembers();
@@ -598,7 +620,7 @@ export const HouseholdSettingsView: React.FC = () => {
     }
   }, [user?.isSystemAdmin]);
 
-  // Instalacja PWA: wykrycie trybu standalone i natywnego promptu
+  // PWA install: detect standalone mode and the native prompt
   useEffect(() => {
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
@@ -625,7 +647,7 @@ export const HouseholdSettingsView: React.FC = () => {
     };
   }, []);
 
-  /* ------------------------------ Gospodarstwo ----------------------------- */
+  /* ------------------------------- Household ------------------------------- */
 
   const handleGenerateInviteCode = async () => {
     try {
@@ -795,7 +817,7 @@ export const HouseholdSettingsView: React.FC = () => {
     }
   };
 
-  /* ----------------------------- Kopia zapasowa ---------------------------- */
+  /* ------------------------------- Backup ---------------------------------- */
 
   const handleDownloadBackup = async () => {
     try {
@@ -823,11 +845,16 @@ export const HouseholdSettingsView: React.FC = () => {
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(
-          data.error ||
-            data.message ||
-            (language === 'pl'
-              ? `Błąd pobierania kopii (${response.status})`
-              : `Backup download failed (${response.status})`)
+          translateApiMessage(
+            data.code,
+            data.params,
+            data.error ||
+              data.message ||
+              (language === 'pl'
+                ? `Błąd pobierania kopii (${response.status})`
+                : `Backup download failed (${response.status})`),
+            language
+          )
         );
       }
 
@@ -919,7 +946,7 @@ export const HouseholdSettingsView: React.FC = () => {
     }
   };
 
-  /* ------------------------------ Panel systemowy -------------------------- */
+  /* ----------------------------- System panel ------------------------------ */
 
   const fetchSystemAdminData = async () => {
     if (!user?.isSystemAdmin) return;
@@ -1068,7 +1095,7 @@ export const HouseholdSettingsView: React.FC = () => {
   };
 
   /* -------------------------------------------------------------------------- */
-  /*  Definicja sekcji                                                          */
+  /*  Section definitions                                                       */
   /* -------------------------------------------------------------------------- */
 
   const sections: Array<{
@@ -1098,6 +1125,13 @@ export const HouseholdSettingsView: React.FC = () => {
       label: t('settings.installApp'),
       description: t('settings.installAppDesc'),
       icon: <Smartphone className="w-4 h-4" />,
+    },
+    {
+      id: 'account',
+      group: 'app',
+      label: t('settings.accountSection'),
+      description: t('settings.accountSectionDesc'),
+      icon: <KeyRound className="w-4 h-4" />,
     },
     {
       id: 'general',
@@ -1178,30 +1212,21 @@ export const HouseholdSettingsView: React.FC = () => {
       ? activeSection
       : null;
 
-  // Na desktopie zawsze pokazujemy jakąś sekcję; na telefonie najpierw listę.
+  // On desktop a section is always shown; on phones the list comes first.
   const currentSectionId: SectionId | null =
     requestedSection ?? (isDesktop ? sections[0]?.id ?? null : null);
 
   const currentSection = sections.find((s) => s.id === currentSectionId) || null;
 
   /* -------------------------------------------------------------------------- */
-  /*  Renderery sekcji                                                          */
+  /*  Section renderers                                                         */
   /* -------------------------------------------------------------------------- */
-
-  const inputClass =
-    'px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500';
-
-  const primaryButtonClass =
-    'px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap';
-
-  const secondaryButtonClass =
-    'px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap';
 
   const sortedNavItems = [...navConfig].sort((a, b) => a.order - b.order);
 
   const renderAppearance = () => (
     <div className="space-y-5">
-      {/* Język */}
+      {/* Language */}
       <SettingsCard>
         <SettingsBlock>
           <div>
@@ -1255,7 +1280,7 @@ export const HouseholdSettingsView: React.FC = () => {
         </SettingsBlock>
       </SettingsCard>
 
-      {/* Kolor akcentu */}
+      {/* Accent colour */}
       <SettingsCard>
         <SettingsBlock>
           <div className="flex items-start justify-between gap-3">
@@ -1310,7 +1335,7 @@ export const HouseholdSettingsView: React.FC = () => {
                     <div className="text-xs sm:text-sm font-bold text-white truncate">
                       {theme.label[language] || theme.label.pl}
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="text-[11px] text-slate-500 truncate">
                       {theme.description[language] || theme.description.pl}
                     </div>
                   </div>
@@ -1332,21 +1357,30 @@ export const HouseholdSettingsView: React.FC = () => {
 
   const renderNavigation = () => (
     <SettingsCard>
-      {/* Pasek narzędzi: bez powtarzania tytułu i opisu (są już w nagłówku sekcji) */}
+      <SettingsRow title={t('settings.startScreen')} description={t('settings.startScreenDesc')}>
+        <Select
+          value={resolveStartTab(storedStartTab, navConfig, isAdmin)}
+          onChange={(e) => handleStartTabChange(e.target.value)}
+          className="w-auto min-w-[10rem]"
+        >
+          {getStartScreenOptions(navConfig, isAdmin).map((item) => (
+            <option key={item.id} value={item.id}>
+              {(t as any)(`nav.${item.id}`) || item.label}
+            </option>
+          ))}
+        </Select>
+      </SettingsRow>
+
+      {/* Toolbar: no repeated title and description (already in the section header) */}
       <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
         <p className="text-xs text-slate-400 min-w-0">
           {L('Zapisane tylko na tym urządzeniu.', 'Stored on this device only.')}
         </p>
 
-        <button
-          type="button"
-          onClick={resetNavConfig}
-          className={`${secondaryButtonClass} shrink-0`}
-          title={t('settings.navBarResetTooltip')}
-        >
+        <Button variant="secondary" className="shrink-0" onClick={resetNavConfig} title={t('settings.navBarResetTooltip')}>
           <RotateCcw className="w-3.5 h-3.5" />
           {t('settings.navBarResetBtn')}
-        </button>
+        </Button>
       </div>
 
       {sortedNavItems.map((item, index) => {
@@ -1394,7 +1428,7 @@ export const HouseholdSettingsView: React.FC = () => {
                 type="button"
                 onClick={() => moveNavItem(index, 'up')}
                 disabled={index === 0}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
+                className="p-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
               >
                 <ArrowUp className="w-4 h-4" />
               </button>
@@ -1403,7 +1437,7 @@ export const HouseholdSettingsView: React.FC = () => {
                 type="button"
                 onClick={() => moveNavItem(index, 'down')}
                 disabled={index === sortedNavItems.length - 1}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
+                className="p-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
               >
                 <ArrowDown className="w-4 h-4" />
               </button>
@@ -1482,7 +1516,7 @@ export const HouseholdSettingsView: React.FC = () => {
 
     return (
       <div className="space-y-5">
-        {/* Status instalacji (bez powtarzania tytułu sekcji) */}
+        {/* Install status (no repeated section title) */}
         <SettingsCard>
           <SettingsRow
             icon={
@@ -1519,19 +1553,15 @@ export const HouseholdSettingsView: React.FC = () => {
             }
           >
             {!isStandalone && installPrompt && (
-              <button
-                type="button"
-                onClick={handleNativeInstall}
-                className={primaryButtonClass}
-              >
+              <Button variant="primary" onClick={handleNativeInstall}>
                 <Download className="w-3.5 h-3.5" />
                 {L('Zainstaluj teraz', 'Install now')}
-              </button>
+              </Button>
             )}
           </SettingsRow>
         </SettingsCard>
 
-        {/* Instrukcje dla wszystkich platform */}
+        {/* Instructions for all platforms */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {installGuides.map((guide) => (
             <SettingsCard key={guide.id}>
@@ -1551,7 +1581,7 @@ export const HouseholdSettingsView: React.FC = () => {
                 <ol className="space-y-2.5 pt-1">
                   {guide.steps.map((step, i) => (
                     <li key={i} className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
                         {i + 1}
                       </span>
                       <span className="text-xs text-slate-300 leading-relaxed">
@@ -1588,7 +1618,7 @@ export const HouseholdSettingsView: React.FC = () => {
     return (
       <div className="space-y-5">
         <SettingsCard>
-          {/* Nazwa gospodarstwa */}
+          {/* Household name */}
           {isAdmin ? (
             <form onSubmit={handleSaveHouseholdName}>
               <SettingsField
@@ -1597,26 +1627,22 @@ export const HouseholdSettingsView: React.FC = () => {
                 description={t('settings.householdNameNotice')}
               >
                 <div className="flex flex-col sm:flex-row gap-2 max-w-lg">
-                  <input
+                  <Input
                     type="text"
                     value={householdNameInput}
                     onChange={(e) => setHouseholdNameInput(e.target.value)}
                     minLength={2}
                     maxLength={60}
                     placeholder={t('settings.householdNamePlaceholder')}
-                    className={`${inputClass} flex-1 min-w-0`}
+                    className="flex-1 min-w-0"
                   />
 
-                  <button
-                    type="submit"
-                    disabled={householdNameSaving || nameUnchanged}
-                    className={`${primaryButtonClass} sm:w-auto`}
-                  >
+                  <Button variant="primary" className="sm:w-auto" type="submit" disabled={householdNameSaving || nameUnchanged}>
                     <Save className="w-3.5 h-3.5" />
                     {householdNameSaving
                       ? t('settings.savingBtn')
                       : t('settings.changeNameBtn')}
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="text-[11px] text-slate-500 mt-1.5">
@@ -1635,7 +1661,7 @@ export const HouseholdSettingsView: React.FC = () => {
             </SettingsRow>
           )}
 
-          {/* Kod zaproszenia */}
+          {/* Invite code */}
           {isAdmin && (
             <SettingsField
               icon={<KeyRound className="w-4 h-4 text-emerald-400" />}
@@ -1679,29 +1705,21 @@ export const HouseholdSettingsView: React.FC = () => {
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleGenerateInviteCode}
-                    className={`${secondaryButtonClass} sm:self-stretch`}
-                  >
+                  <Button variant="secondary" className="sm:self-stretch" onClick={handleGenerateInviteCode}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     {t('settings.newCodeBtn')}
-                  </button>
+                  </Button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleGenerateInviteCode}
-                  className={primaryButtonClass}
-                >
+                <Button variant="primary" onClick={handleGenerateInviteCode}>
                   <KeyRound className="w-4 h-4" />
                   {t('settings.generateCodeBtn')}
-                </button>
+                </Button>
               )}
             </SettingsField>
           )}
 
-          {/* Termin ważności */}
+          {/* Expiry */}
           <SettingsField
             icon={<Clock className="w-4 h-4 text-amber-400" />}
             title={t('settings.expiryWarningDaysTitle')}
@@ -1709,14 +1727,14 @@ export const HouseholdSettingsView: React.FC = () => {
           >
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2">
-                <input
+                <Input
                   type="number"
                   min={1}
                   max={90}
                   value={warningDaysInput}
                   onChange={(e) => setWarningDaysInput(e.target.value)}
                   aria-label={t('settings.warningDaysInputLabel')}
-                  className={`${inputClass} w-20 text-center`}
+                  className="w-20 text-center"
                 />
                 <span className="text-xs text-slate-400">
                   {Number(warningDaysInput) === 1
@@ -1725,22 +1743,17 @@ export const HouseholdSettingsView: React.FC = () => {
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={handleSaveExpiryWarningDays}
-                disabled={warningDaysSaving}
-                className={primaryButtonClass}
-              >
+              <Button variant="primary" onClick={handleSaveExpiryWarningDays} disabled={warningDaysSaving}>
                 <Save className="w-3.5 h-3.5" />
                 {warningDaysSaving
                   ? t('settings.savingBtn')
                   : t('settings.saveWarningDays')}
-              </button>
+              </Button>
             </div>
           </SettingsField>
         </SettingsCard>
 
-        {/* Zmiana gospodarstwa (tylko zwykli użytkownicy) */}
+        {/* Change household (regular users only) */}
         {!isAdmin && (
           <SettingsCard>
             <form onSubmit={handleJoinOtherHousehold}>
@@ -1750,12 +1763,12 @@ export const HouseholdSettingsView: React.FC = () => {
                 description={t('settings.changeHouseholdDesc')}
               >
                 <div className="flex flex-col sm:flex-row gap-2 max-w-lg">
-                  <input
+                  <Input
                     type="text"
                     value={inviteCodeInput}
                     onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
                     placeholder={t('settings.inviteCodePlaceholder')}
-                    className={`${inputClass} flex-1 min-w-0 font-mono tracking-wider`}
+                    className="flex-1 min-w-0 font-mono tracking-wider"
                   />
 
                   <button
@@ -1794,7 +1807,7 @@ export const HouseholdSettingsView: React.FC = () => {
                   <span className="truncate">{member.name}</span>
 
                   {isMe && (
-                    <span className="text-[10px] text-slate-400 font-normal shrink-0">
+                    <span className="text-[11px] text-slate-400 font-normal shrink-0">
                       {t('settings.youBadge')}
                     </span>
                   )}
@@ -1823,7 +1836,7 @@ export const HouseholdSettingsView: React.FC = () => {
               {isAdmin && !isMe && (
                 <button
                   onClick={() => handleRemoveMember(member.id, member.name)}
-                  className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-700 transition-colors"
+                  className="p-2.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-700 transition-colors"
                   title={t('settings.kickMember')}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -1840,12 +1853,12 @@ export const HouseholdSettingsView: React.FC = () => {
     <SettingsCard>
       <SettingsBlock>
         <form onSubmit={handleAddCategory} className="flex gap-2">
-          <input
+          <Input
             type="text"
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
             placeholder={t('settings.categoryNamePlaceholder')}
-            className={`${inputClass} flex-1`}
+            className="flex-1"
           />
 
           <button
@@ -1886,25 +1899,17 @@ export const HouseholdSettingsView: React.FC = () => {
   const renderSources = () => (
     <div className="space-y-3">
       <div className="flex items-center justify-end gap-2">
-        <button
-          onClick={resetBarcodeSources}
-          disabled={barcodeSourcesSaving}
-          className={secondaryButtonClass}
-        >
+        <Button variant="secondary" onClick={resetBarcodeSources} disabled={barcodeSourcesSaving}>
           <RotateCcw className="w-3.5 h-3.5" />
           {t('settings.defaultSourcesBtn')}
-        </button>
+        </Button>
 
-        <button
-          onClick={saveBarcodeSources}
-          disabled={barcodeSourcesSaving || barcodeSourcesLoading}
-          className={primaryButtonClass}
-        >
+        <Button variant="primary" onClick={saveBarcodeSources} disabled={barcodeSourcesSaving || barcodeSourcesLoading}>
           <Save className="w-3.5 h-3.5" />
           {barcodeSourcesSaving
             ? t('settings.savingSources')
             : t('settings.saveSources')}
-        </button>
+        </Button>
       </div>
 
       {barcodeSourcesLoading ? (
@@ -1999,7 +2004,7 @@ export const HouseholdSettingsView: React.FC = () => {
                     <button
                       onClick={() => moveBarcodeSource(index, 'up')}
                       disabled={index === 0}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
+                      className="p-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>
@@ -2007,14 +2012,14 @@ export const HouseholdSettingsView: React.FC = () => {
                     <button
                       onClick={() => moveBarcodeSource(index, 'down')}
                       disabled={index === barcodeSources.length - 1}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
+                      className="p-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30"
                     >
                       <ArrowDown className="w-4 h-4" />
                     </button>
 
                     <button
                       onClick={() => removeBarcodeSource(index)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-700"
+                      className="p-2.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-700"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2052,6 +2057,77 @@ export const HouseholdSettingsView: React.FC = () => {
     </div>
   );
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (newPassword !== confirmPassword) {
+      showToast(t('settings.passwordsMismatch'), 'warning');
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      const res = await api.changePassword(currentPassword, newPassword);
+      showToast(res.message, 'success');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (error: any) {
+      showToast(error.message || t('common.error'), 'error');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const renderAccount = () => (
+    <SettingsCard>
+      <form onSubmit={handleChangePassword}>
+        <SettingsField
+          icon={<KeyRound className="w-4 h-4 text-emerald-400" />}
+          title={t('settings.changePasswordTitle')}
+        >
+          <div className="space-y-3 max-w-sm">
+            <div>
+              <FieldLabel>{t('settings.currentPassword')}</FieldLabel>
+              <Input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </div>
+            <div>
+              <FieldLabel>{t('settings.newPassword')}</FieldLabel>
+              <Input
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </div>
+            <div>
+              <FieldLabel>{t('settings.confirmNewPassword')}</FieldLabel>
+              <Input
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
+            <Button variant="primary" type="submit" disabled={passwordSaving}>
+              {t('settings.changePasswordBtn')}
+            </Button>
+          </div>
+        </SettingsField>
+      </form>
+    </SettingsCard>
+  );
+
   const renderBackup = () => (
     <div className="space-y-5">
       <SettingsCard>
@@ -2060,10 +2136,10 @@ export const HouseholdSettingsView: React.FC = () => {
           title={t('settings.backupDataTitle')}
           description={t('settings.backupDataDesc')}
         >
-          <button onClick={handleDownloadBackup} className={primaryButtonClass}>
+          <Button variant="primary" onClick={handleDownloadBackup}>
             <Download className="w-3.5 h-3.5" />
             {t('settings.exportBackup')}
-          </button>
+          </Button>
         </SettingsRow>
       </SettingsCard>
 
@@ -2114,14 +2190,14 @@ export const HouseholdSettingsView: React.FC = () => {
             onSubmit={handleCreateSystemHousehold}
             className="flex flex-col sm:flex-row gap-2"
           >
-            <input
+            <Input
               type="text"
               value={newSystemHouseholdName}
               onChange={(e) => setNewSystemHouseholdName(e.target.value)}
               minLength={2}
               maxLength={60}
               placeholder={t('settings.newHouseholdPlaceholder')}
-              className={`${inputClass} flex-1`}
+              className="flex-1"
             />
             <button
               type="submit"
@@ -2156,20 +2232,16 @@ export const HouseholdSettingsView: React.FC = () => {
                     : t('settings.usersCountPlural')}
                 </div>
                 {codeActive && (
-                  <div className="text-[10px] text-emerald-400 font-mono mt-1">
+                  <div className="text-[11px] text-emerald-400 font-mono mt-1">
                     {t('settings.codeLabel')} {household.inviteCode}
                   </div>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleGenerateSystemInvite(household)}
-                className={`${secondaryButtonClass} shrink-0`}
-              >
+              <Button variant="secondary" className="shrink-0" onClick={() => handleGenerateSystemInvite(household)}>
                 <KeyRound className="w-3.5 h-3.5" />
                 {codeActive ? t('settings.newCodeBtn') : t('settings.generateCodeBtn')}
-              </button>
+              </Button>
             </div>
           );
         })}
@@ -2202,20 +2274,20 @@ export const HouseholdSettingsView: React.FC = () => {
                       </span>
 
                       {isMe && (
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[11px] text-slate-400">
                           {t('settings.youBadge')}
                         </span>
                       )}
 
                       {systemUser.isPrimaryAdmin && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9px] font-extrabold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-extrabold">
                           <Crown className="w-3 h-3" />
                           {t('settings.primaryAccountBadge')}
                         </span>
                       )}
 
                       {systemUser.isSystemAdmin && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-extrabold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-extrabold">
                           <Crown className="w-3 h-3" />
                           {t('settings.systemAdminBadge')}
                         </span>
@@ -2241,7 +2313,7 @@ export const HouseholdSettingsView: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-[10px] text-slate-500 mb-1">
+                    <label className="block text-[11px] text-slate-500 mb-1">
                       {t('settings.householdLabel')}
                     </label>
                     <select
@@ -2261,7 +2333,7 @@ export const HouseholdSettingsView: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] text-slate-500 mb-1">
+                    <label className="block text-[11px] text-slate-500 mb-1">
                       {t('settings.householdRoleLabel')}
                     </label>
                     <select
@@ -2280,7 +2352,7 @@ export const HouseholdSettingsView: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] text-slate-500 mb-1">
+                    <label className="block text-[11px] text-slate-500 mb-1">
                       {t('settings.systemPermissionsLabel')}
                     </label>
                     <button
@@ -2319,6 +2391,8 @@ export const HouseholdSettingsView: React.FC = () => {
         return renderNavigation();
       case 'install':
         return renderInstall();
+      case 'account':
+        return renderAccount();
       case 'general':
         return renderGeneral();
       case 'members':
@@ -2347,19 +2421,11 @@ export const HouseholdSettingsView: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Nagłówek */}
-      {showMenu && (
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            <Sliders className="w-6 h-6 text-emerald-400" />
-            {t('settings.title')}
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">{t('settings.subtitle')}</p>
-        </div>
-      )}
+      {/* Header */}
+      {showMenu && <PageHeader icon={<Sliders />} title={t('settings.title')} subtitle={t('settings.subtitle')} />}
 
       <div className="md:grid md:grid-cols-[230px_minmax(0,1fr)] md:gap-8 md:items-start">
-        {/* Menu sekcji */}
+        {/* Section menu */}
         {showMenu && (
           <nav
             aria-label={t('settings.title')}
@@ -2410,7 +2476,7 @@ export const HouseholdSettingsView: React.FC = () => {
           </nav>
         )}
 
-        {/* Zawartość sekcji */}
+        {/* Section content */}
         {showContent && currentSection && (
           <div className="min-w-0 space-y-5">
             <div>
@@ -2418,7 +2484,7 @@ export const HouseholdSettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSection(null)}
-                  className="mb-3 -ml-1 px-2 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1 transition-colors"
+                  className="mb-3 -ml-1 pl-2 pr-3 min-h-[44px] rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1 transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   {t('settings.title')}

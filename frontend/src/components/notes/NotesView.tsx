@@ -1,4 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
+import { ModalActions } from '../ui/ModalActions';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { EmptyState } from '../ui/Panel';
+import { Button } from '../ui/Button';
+import { PageHeader } from '../ui/PageHeader';
+import { SearchInput } from '../ui/FormControls';
+import {
+  SheetFooter,
+  SheetIconButton,
+  SheetListEditor,
+  SheetPopover,
+  SheetTextArea,
+  SheetTitleInput,
+} from '../ui/SheetParts';
 import { Note, NoteColor, ChecklistItem } from '../../types';
 import { api } from '../../services/api';
 import { useToast } from '../../contexts/ToastContext';
@@ -6,7 +20,7 @@ import { useLanguage } from '../../language/LanguageContext';
 import { Modal } from '../common/Modal';
 import { LiveEditorsBadge } from '../common/LiveEditorsBadge';
 import { useLiveRefresh, useEditingPresence } from '../../contexts/RealtimeContext';
-import { focusAndKeepVisible } from '../../hooks/useVisualViewport';
+import { cn } from '../../utils/cn';
 import {
   BookOpen,
   Plus,
@@ -18,6 +32,17 @@ import {
   Check,
   X,
 } from 'lucide-react';
+
+const NOTE_COLORS: NoteColor[] = ['default', 'emerald', 'blue', 'amber', 'rose', 'purple'];
+
+const NOTE_COLOR_DOT: Record<NoteColor, string> = {
+  default: 'bg-slate-600',
+  emerald: 'bg-emerald-500',
+  blue: 'bg-blue-500',
+  amber: 'bg-amber-500',
+  rose: 'bg-rose-500',
+  purple: 'bg-purple-500',
+};
 
 export const NotesView: React.FC = () => {
   const { showToast, playBeep } = useToast();
@@ -34,10 +59,8 @@ export const NotesView: React.FC = () => {
   const [content, setContent] = useState('');
   const [isChecklist, setIsChecklist] = useState(false);
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
-  const [newChecklistText, setNewChecklistText] = useState('');
   const [color, setColor] = useState<NoteColor>('default');
   const [isPinned, setIsPinned] = useState(false);
-  const checklistInputRef = useRef<HTMLInputElement>(null);
 
   // Initial snapshot to track isDirty
   const [initialSnapshot, setInitialSnapshot] = useState<{
@@ -89,7 +112,6 @@ export const NotesView: React.FC = () => {
     setContent('');
     setIsChecklist(false);
     setChecklistItems([]);
-    setNewChecklistText('');
     setColor('default');
     setIsPinned(false);
     setInitialSnapshot({
@@ -115,7 +137,6 @@ export const NotesView: React.FC = () => {
       } catch (e) {}
     }
     setChecklistItems(items);
-    setNewChecklistText('');
     setColor(note.color);
     setIsPinned(note.isPinned);
     setInitialSnapshot({
@@ -129,32 +150,23 @@ export const NotesView: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleAddChecklistItem = () => {
-    if (!newChecklistText.trim()) return;
-    const newItem: ChecklistItem = {
-      id: Math.random().toString(36).substring(2, 9),
-      text: newChecklistText.trim(),
-      completed: false,
-    };
-    setChecklistItems((prev) => [...prev, newItem]);
-    setNewChecklistText('');
-    window.setTimeout(() => focusAndKeepVisible(checklistInputRef.current), 0);
-  };
+  /** Switches between text and checklist; the existing content is converted so nothing is lost. */
+  const handleFormatChange = (format: 'text' | 'checklist') => {
+    const toChecklist = format === 'checklist';
+    if (toChecklist === isChecklist) return;
 
-  const handleUpdateChecklistItemText = (id: string, newText: string) => {
-    setChecklistItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, text: newText } : item))
-    );
-  };
-
-  const handleToggleModalChecklistItem = (id: string) => {
-    setChecklistItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, completed: !item.completed } : item))
-    );
-  };
-
-  const handleRemoveChecklistItem = (id: string) => {
-    setChecklistItems((prev) => prev.filter((i) => i.id !== id));
+    if (toChecklist && checklistItems.length === 0 && content.trim()) {
+      setChecklistItems(
+        content
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((text) => ({ id: Math.random().toString(36).substring(2, 9), text, completed: false }))
+      );
+    } else if (!toChecklist && !content.trim() && checklistItems.length > 0) {
+      setContent(checklistItems.map((item) => item.text).join('\n'));
+    }
+    setIsChecklist(toChecklist);
   };
 
   const handleToggleCardChecklistItem = async (e: React.MouseEvent, note: Note, itemId: string) => {
@@ -241,28 +253,23 @@ export const NotesView: React.FC = () => {
     }
   };
 
-  const handleDeleteNote = async (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    if (
-      window.confirm(
-        language === 'en'
-          ? 'Are you sure you want to delete this note?'
-          : 'Czy na pewno chcesz usunąć tę notatkę?'
-      )
-    ) {
-      try {
-        await api.deleteNote(id);
-        showToast(
-          language === 'en' ? 'Note deleted.' : 'Notatka usunięta.',
-          'info'
-        );
-        setNotes((prev) => prev.filter((n) => n.id !== id));
-      } catch (e: any) {
-        showToast(
-          language === 'en' ? 'Error deleting note.' : 'Błąd usuwania notatki.',
-          'error'
-        );
-      }
+  /** Asks for confirmation and deletes the note; resolves to `true` when it was deleted. */
+  const deleteNote = async (id: string): Promise<boolean> => {
+    const confirmed = window.confirm(
+      language === 'en'
+        ? 'Are you sure you want to delete this note?'
+        : 'Czy na pewno chcesz usunąć tę notatkę?'
+    );
+    if (!confirmed) return false;
+
+    try {
+      await api.deleteNote(id);
+      showToast(language === 'en' ? 'Note deleted.' : 'Notatka usunięta.', 'info');
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      return true;
+    } catch (e: any) {
+      showToast(language === 'en' ? 'Error deleting note.' : 'Błąd usuwania notatki.', 'error');
+      return false;
     }
   };
 
@@ -295,54 +302,40 @@ export const NotesView: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Nagłówek i Szukajka */}
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            <BookOpen className="w-6 h-6 text-emerald-400" />
-            {t('notes.title')}
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {language === 'en'
-              ? 'Create checklists, reminders, recipes, and meal plans'
-              : 'Twórz listy zadań z polami wyboru, wskazówki i plany posiłków'}
-          </p>
-        </div>
-
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-950/40 transition-all shrink-0"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span className="hidden sm:inline">
+      {/* Header and search */}
+      <PageHeader
+        icon={<BookOpen />}
+        title={t('notes.title')}
+        subtitle={
+          language === 'en'
+            ? 'Create checklists, reminders, recipes, and meal plans'
+            : 'Twórz listy zadań z polami wyboru, wskazówki i plany posiłków'
+        }
+        actions={
+          <Button variant="primary" icon={<Plus className="w-4 h-4 stroke-[2.5]" />} collapseLabel onClick={handleOpenAdd}>
             {language === 'en' ? 'Add note / checklist' : 'Dodaj notatkę / listę zadań'}
-          </span>
-        </button>
-      </div>
+          </Button>
+        }
+      />
 
-      {/* Wyszukiwarka */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={language === 'en' ? 'Search notes and checklists...' : 'Szukaj w notatkach i listach...'}
-          className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-white text-xs sm:text-sm placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
-        />
-      </div>
+      {/* Search */}
+      <SearchInput
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder={language === 'en' ? 'Search notes and checklists...' : 'Szukaj w notatkach i listach...'}
+      />
 
-      {/* Siatka Notatek */}
+      {/* Notes grid */}
       {filteredNotes.length === 0 ? (
-        <div className="py-16 text-center text-slate-500 text-sm bg-slate-900/40 rounded-3xl border border-slate-800/60 p-6 space-y-2">
-          <BookOpen className="w-10 h-10 text-slate-600 mx-auto" />
-          <h3 className="text-base font-bold text-white">{t('notes.emptyTitle')}</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            {language === 'en'
+        <EmptyState
+          icon={<BookOpen className="w-10 h-10 text-slate-600 mx-auto" />}
+          title={t('notes.emptyTitle')}
+          description={
+            language === 'en'
               ? 'Click "Add note / checklist" to save information, tasks, or meal ideas.'
-              : 'Kliknij „Dodaj notatkę / listę zadań”, aby zapisać informacje, listę zadań lub pomysły na posiłki.'}
-          </p>
-        </div>
+              : 'Kliknij „Dodaj notatkę / listę zadań”, aby zapisać informacje, listę zadań lub pomysły na posiłki.'
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredNotes.map((note) => {
@@ -354,89 +347,95 @@ export const NotesView: React.FC = () => {
             }
             const completedCount = items.filter((i) => i.completed).length;
 
+            const MAX_VISIBLE_ITEMS = 6;
+            const hiddenItems = Math.max(0, items.length - MAX_VISIBLE_ITEMS);
+
             return (
               <div
                 key={note.id}
                 onClick={() => handleOpenEdit(note)}
-                className={`p-4 sm:p-5 rounded-3xl border transition-all flex flex-col justify-between shadow-lg relative group cursor-pointer select-none hover:scale-[1.01] hover:border-slate-700 ${getColorClasses(
-                  note.color
-                )}`}
+                className={cn(
+                  'group relative overflow-hidden rounded-3xl border p-4 pt-5 sm:p-5 sm:pt-6 flex flex-col gap-3 cursor-pointer select-none transition-all hover:-translate-y-0.5 hover:border-slate-600',
+                  getColorClasses(note.color)
+                )}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-2.5">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-0.5">
-                        {note.isChecklist ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.2 rounded-md">
-                            <CheckSquare className="w-3 h-3" /> {language === 'en' ? 'Checklist' : 'Lista zadań'} ({completedCount}/{items.length})
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-slate-400">
-                            <FileText className="w-3 h-3" /> {language === 'en' ? 'Text note' : 'Notatka tekstowa'}
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="font-extrabold text-base text-white tracking-tight line-clamp-1">
-                        {note.title}
-                      </h4>
-                      <LiveEditorsBadge entityType="note" entityId={note.id} className="mt-1" />
-                    </div>
+                {/* Colour accent along the top edge */}
+                {note.color !== 'default' && (
+                  <span className={cn('absolute inset-x-0 top-0 h-1', NOTE_COLOR_DOT[note.color])} />
+                )}
 
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={(e) => handleTogglePin(e, note)}
-                        className={`p-1.5 rounded-xl transition-colors ${
-                          note.isPinned
-                            ? 'text-amber-400 bg-amber-500/10'
-                            : 'text-slate-500 hover:text-slate-300'
-                        }`}
-                        title={note.isPinned ? t('notes.unpinNote') : t('notes.pinNote')}
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={(e) => handleDeleteNote(e, note.id)}
-                        className="p-1.5 text-slate-500 hover:text-rose-400 rounded-xl transition-colors"
-                        title={t('common.delete')}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-extrabold text-base text-white tracking-tight line-clamp-2 break-words">
+                      {note.title}
+                    </h4>
+                    <LiveEditorsBadge entityType="note" entityId={note.id} className="mt-1" />
                   </div>
 
-                  {/* Treść / Lista zadań */}
-                  {note.isChecklist ? (
-                    <div className="space-y-1.5 mb-4 max-h-48 overflow-y-auto">
-                      {items.map((item) => (
+                  <button
+                    type="button"
+                    onClick={(e) => handleTogglePin(e, note)}
+                    className={cn(
+                      'w-8 h-8 -mr-1 -mt-1 shrink-0 flex items-center justify-center rounded-xl transition-all',
+                      note.isPinned
+                        ? 'text-amber-300 bg-amber-500/15'
+                        : 'text-slate-500 hover:text-slate-200 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
+                    )}
+                    title={note.isPinned ? t('notes.unpinNote') : t('notes.pinNote')}
+                    aria-label={note.isPinned ? t('notes.unpinNote') : t('notes.pinNote')}
+                  >
+                    <Pin className={cn('w-4 h-4', note.isPinned && 'fill-current')} />
+                  </button>
+                </div>
+
+                {/* Body / checklist preview */}
+                {note.isChecklist ? (
+                  items.length > 0 && (
+                    <div className="space-y-0.5">
+                      {items.slice(0, MAX_VISIBLE_ITEMS).map((item) => (
                         <div
                           key={item.id}
                           onClick={(e) => handleToggleCardChecklistItem(e, note, item.id)}
-                          className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none py-1 hover:text-white transition-colors"
+                          className="flex items-center gap-2.5 text-sm py-1 cursor-pointer select-none"
                         >
                           <div
-                            className={`w-4 h-4 rounded flex items-center justify-center transition-all ${
-                              item.completed
-                                ? 'bg-emerald-500 text-slate-950'
-                                : 'border border-slate-600'
-                            }`}
+                            className={cn(
+                              'w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-all',
+                              item.completed ? 'bg-emerald-500 text-slate-950' : 'border border-slate-600'
+                            )}
                           >
                             {item.completed && <Check className="w-3 h-3 stroke-[3]" />}
                           </div>
-                          <span className={`truncate ${item.completed ? 'line-through text-slate-500' : ''}`}>
+                          <span className={cn('truncate', item.completed ? 'line-through text-slate-500' : 'text-slate-200')}>
                             {item.text}
                           </span>
                         </div>
                       ))}
+                      {hiddenItems > 0 && (
+                        <p className="text-[11px] text-slate-500 pl-7 pt-0.5">
+                          +{hiddenItems} {language === 'en' ? 'more' : 'więcej'}
+                        </p>
+                      )}
                     </div>
-                  ) : (
-                    <p className="text-xs text-slate-300 whitespace-pre-line line-clamp-6 leading-relaxed mb-4">
+                  )
+                ) : (
+                  note.content && (
+                    <p className="text-sm text-slate-300 whitespace-pre-line line-clamp-6 leading-relaxed break-words">
                       {note.content}
                     </p>
-                  )}
-                </div>
+                  )
+                )}
 
-                <div className="flex items-center justify-end pt-2.5 border-t border-white/5 text-[11px] text-slate-400">
+                {/* Footer: date and type / progress */}
+                <div className="mt-auto flex items-center justify-between pt-2.5 border-t border-white/5 text-[11px] text-slate-400">
                   <span>{new Date(note.createdAt).toLocaleDateString(locale)}</span>
+                  {note.isChecklist ? (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                      <CheckSquare className="w-3.5 h-3.5" /> {completedCount}/{items.length}
+                    </span>
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" />
+                  )}
                 </div>
               </div>
             );
@@ -444,7 +443,7 @@ export const NotesView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Dodawania/Edycji Notatki (Styl Google Keep) */}
+      {/* Add / edit note modal (Google Keep style) */}
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -454,199 +453,124 @@ export const NotesView: React.FC = () => {
             : (language === 'en' ? 'New note / checklist' : 'Nowa notatka / lista zadań')
         }
         maxWidth="lg"
+        tall
         isDirty={isDirty}
         headerActions={
-          <div className="flex items-center gap-2 mr-1">
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(false)}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-xs font-semibold transition-colors"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              form="note-edit-form"
-              className="px-3 sm:px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center gap-1.5"
-            >
-              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              {editingNote ? t('common.save') : (language === 'en' ? 'Create' : 'Utwórz')}
-            </button>
-          </div>
+          <>
+            {/* Text / checklist (existing notes are converted) */}
+            <SegmentedControl
+              size="sm"
+              value={isChecklist ? 'checklist' : 'text'}
+              onChange={handleFormatChange}
+              options={[
+                {
+                  value: 'text',
+                  label: <FileText className="w-4 h-4" />,
+                  title: language === 'en' ? 'Text note' : 'Notatka tekstowa',
+                },
+                {
+                  value: 'checklist',
+                  label: <CheckSquare className="w-4 h-4" />,
+                  title: language === 'en' ? 'Checklist' : 'Lista zadań',
+                },
+              ]}
+            />
+            <ModalActions
+              formId="note-edit-form"
+              submitLabel={editingNote ? t('common.save') : language === 'en' ? 'Create' : 'Utwórz'}
+              onCancel={() => setIsModalOpen(false)}
+            />
+          </>
         }
       >
-        <form id="note-edit-form" onSubmit={handleSaveNote} className="space-y-4">
-          {/* Przełącznik formatu: Tylko przy tworzeniu nowej notatki */}
-          {!editingNote && (
-            <div className="grid grid-cols-2 p-1 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setIsChecklist(false)}
-                className={`flex items-center justify-center gap-2 py-2 rounded-xl transition-all ${
-                  !isChecklist ? 'bg-emerald-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <FileText className="w-4 h-4" />
-                {language === 'en' ? 'Text note' : 'Notatka tekstowa'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsChecklist(true)}
-                className={`flex items-center justify-center gap-2 py-2 rounded-xl transition-all ${
-                  isChecklist ? 'bg-emerald-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <CheckSquare className="w-4 h-4" />
-                {language === 'en' ? 'Checklist' : 'Lista zadań'}
-              </button>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              {language === 'en' ? 'Title *' : 'Tytuł *'}
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t('notes.noteTitlePlaceholder')}
-              className="w-full px-4 py-2.5 rounded-2xl bg-slate-800 border border-slate-700 text-white text-base font-bold focus:outline-none focus:border-emerald-500"
-              autoFocus={!editingNote}
-            />
-          </div>
-
-          {/* Formularz Listy zadań lub Duże pole tekstowe (Google Keep style) */}
-          {isChecklist ? (
-            <div className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-300">
-                {language === 'en' ? 'Checklist items' : 'Elementy listy'}
-              </label>
-              
-              <div className="flex gap-2">
-                <input
-                  ref={checklistInputRef}
-                  type="text"
-                  value={newChecklistText}
-                  onChange={(e) => setNewChecklistText(e.target.value)}
-                  enterKeyHint="enter"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddChecklistItem();
-                    }
-                  }}
-                  placeholder={t('notes.newChecklistItemPlaceholder')}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
+        <form id="note-edit-form" onSubmit={handleSaveNote} className="flex-1 flex flex-col gap-4">
+          {/* Title and content sit directly on the sheet, like in a notebook */}
+          <div className="flex-1 flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <SheetTitleInput
+                  value={title}
+                  onChange={setTitle}
+                  placeholder={t('notes.noteTitlePlaceholder')}
+                  ariaLabel={language === 'en' ? 'Title' : 'Tytuł'}
+                  autoFocus={!editingNote}
                 />
-                <button
-                  type="button"
-                  onClick={handleAddChecklistItem}
-                  className="px-4 py-2.5 bg-emerald-500 text-slate-950 font-bold text-xs rounded-xl hover:bg-emerald-400 transition-colors"
-                >
-                  {t('common.add')}
-                </button>
               </div>
 
-              {/* Lista pozycji w modalu z podglądem wykonania i bezpośrednią edycją tekstu */}
-              <div className="space-y-2 max-h-[45vh] overflow-y-auto pt-1 pr-1">
-                {checklistItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-800/90 border border-slate-700 text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleModalChecklistItem(item.id)}
-                      className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 transition-all ${
-                        item.completed
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : 'border border-slate-600 bg-slate-900/60 hover:border-emerald-500/60'
-                      }`}
-                      title={item.completed ? (language === 'en' ? 'Mark incomplete' : 'Oznacz jako niewykonane') : (language === 'en' ? 'Mark complete' : 'Oznacz jako wykonane')}
-                    >
-                      {item.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </button>
+              <SheetIconButton
+                active={isPinned}
+                aria-pressed={isPinned}
+                title={isPinned ? t('notes.unpinNote') : t('notes.pinNote')}
+                onClick={() => setIsPinned((pinned) => !pinned)}
+              >
+                <Pin className="w-3.5 h-3.5" />
+              </SheetIconButton>
 
-                    <input
-                      type="text"
-                      value={item.text}
-                      onChange={(e) => handleUpdateChecklistItemText(item.id, e.target.value)}
-                      placeholder={language === 'en' ? 'Item text...' : 'Treść punktu...'}
-                      className={`flex-1 bg-slate-900/70 border border-slate-700/60 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 transition-colors ${
-                        item.completed ? 'line-through text-slate-400' : ''
-                      }`}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveChecklistItem(item.id)}
-                      className="text-slate-400 hover:text-rose-400 p-1 rounded-lg transition-colors shrink-0"
-                      title={language === 'en' ? 'Delete item' : 'Usuń pozycję'}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+              {/* Card colour: one button showing the current colour, the palette opens on tap */}
+              <SheetPopover
+                title={t('notes.noteColor')}
+                trigger={<span className={cn('w-4 h-4 rounded-full border border-white/30', NOTE_COLOR_DOT[color])} />}
+              >
+                {(close) => (
+                  <div className="flex items-center gap-2">
+                    {NOTE_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setColor(c);
+                          close();
+                        }}
+                        aria-label={c}
+                        aria-pressed={color === c}
+                        className={cn(
+                          'w-9 h-9 rounded-full flex items-center justify-center border-2 transition-all',
+                          color === c ? 'border-white' : 'border-transparent opacity-80 hover:opacity-100',
+                          NOTE_COLOR_DOT[c]
+                        )}
+                      >
+                        {color === c && <Check className="w-4 h-4 stroke-[3] text-white" />}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
+                )}
+              </SheetPopover>
             </div>
-          ) : (
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                {language === 'en' ? 'Note content' : 'Treść notatki'}
-              </label>
-              <textarea
-                rows={10}
+
+            {isChecklist ? (
+              <SheetListEditor
+                checkable
+                items={checklistItems}
+                onChange={(items) => setChecklistItems(items.map((item) => ({ ...item, completed: !!item.completed })))}
+                label={language === 'en' ? 'Checklist items' : 'Elementy listy'}
+                itemPlaceholder={language === 'en' ? 'Item text...' : 'Treść punktu...'}
+                newItemPlaceholder={t('notes.newChecklistItemPlaceholder')}
+                addLabel={t('common.add')}
+                progressText={(done, total) =>
+                  t('notes.itemsProgress').replace('{done}', String(done)).replace('{total}', String(total))
+                }
+                clearCompletedLabel={t('notes.clearCompleted')}
+              />
+            ) : (
+              <SheetTextArea
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
+                onChange={setContent}
                 placeholder={t('notes.noteContentPlaceholder')}
-                className="w-full min-h-[260px] sm:min-h-[320px] max-h-[55vh] p-4 rounded-2xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 font-sans leading-relaxed resize-y overflow-y-auto shadow-inner"
+                ariaLabel={language === 'en' ? 'Note content' : 'Treść notatki'}
               />
-            </div>
+            )}
+          </div>
+
+          {editingNote && (
+            <SheetFooter
+              createdAt={editingNote.createdAt}
+              updatedAt={editingNote.updatedAt}
+              deleteLabel={t('common.delete')}
+              onDelete={async () => {
+                if (await deleteNote(editingNote.id)) setIsModalOpen(false);
+              }}
+            />
           )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              {language === 'en' ? 'Card color' : 'Kolor kafelka'}
-            </label>
-            <div className="flex items-center gap-2 pt-1">
-              {(['default', 'emerald', 'blue', 'amber', 'rose', 'purple'] as NoteColor[]).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                    color === c ? 'scale-125 border-white ring-2 ring-emerald-500' : 'border-transparent opacity-80'
-                  } ${
-                    c === 'emerald'
-                      ? 'bg-emerald-500'
-                      : c === 'blue'
-                      ? 'bg-blue-500'
-                      : c === 'amber'
-                      ? 'bg-amber-500'
-                      : c === 'rose'
-                      ? 'bg-rose-500'
-                      : c === 'purple'
-                      ? 'bg-purple-500'
-                      : 'bg-slate-700'
-                  }`}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isPinned}
-                onChange={(e) => setIsPinned(e.target.checked)}
-                className="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700"
-              />
-              {t('notes.pinNote')}
-            </label>
-          </div>
         </form>
       </Modal>
     </div>

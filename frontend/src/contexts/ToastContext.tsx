@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -22,12 +22,22 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
+  // One shared AudioContext — iOS limits the number of simultaneous contexts,
+  // and creating a new one per beep caused clipped or missing sound.
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
   // Web Audio API beep sound (zero external audio files needed!)
   const playBeep = useCallback((frequency = 800, type: OscillatorType = 'sine', duration = 0.12) => {
     try {
       const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioContext) return;
-      const ctx = new AudioContext();
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioContext();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
@@ -42,7 +52,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       osc.start();
       osc.stop(ctx.currentTime + duration);
     } catch (e) {
-      // Ignoruj błędy audio jeśli przeglądarka blokuje autoplay
+      // Ignore audio errors when the browser blocks autoplay
     }
   }, []);
 
@@ -53,7 +63,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         navigator.vibrate(pattern);
       }
     } catch (e) {
-      // Ignoruj
+      // Ignore
     }
   }, []);
 
@@ -114,7 +124,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ showToast, playBeep, vibrate }}>
       {children}
       {/* Toast floating container */}
-      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
+      <div className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
@@ -129,7 +139,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             </div>
             <button
               onClick={() => removeToast(toast.id)}
-              className="text-slate-400 hover:text-white p-1 rounded-md transition-colors"
+              className="text-slate-400 hover:text-white p-2 -m-1.5 rounded-md transition-colors"
+              aria-label="Close"
             >
               <X className="w-4 h-4" />
             </button>

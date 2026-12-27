@@ -1,28 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import { FieldLabel, Input, Select } from '../ui/FormControls';
 import { Modal } from '../common/Modal';
+import { ExpiryDateField } from '../common/ExpiryDateField';
+import { OpenedDateField } from '../common/OpenedDateField';
+import { Button } from '../ui/Button';
+import { ModalActions } from '../ui/ModalActions';
+import { QuantityStepper } from '../ui/QuantityStepper';
 import { PantryItemThumb } from '../common/PantryItemThumb';
+import { PhotoField } from '../common/PhotoField';
 import { ProductCatalogItem } from '../../types';
 import { usePantry } from '../../contexts/PantryContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../language/LanguageContext';
 import { useVoiceExpiry } from '../../hooks/useVoiceExpiry';
 import { api } from '../../services/api';
-import {
-  Plus,
-  Minus,
-  Calendar,
-  Tag,
-  Image as ImageIcon,
-  Camera,
-  Check,
-  Scale,
-  PackageOpen,
-  Mic,
-  Loader2,
-  SearchX,
-  Barcode,
-} from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Tag, Scale, SearchX, Barcode } from 'lucide-react';
 
+/** Quick expiry shortcuts: translation key, unit (days / months) and amount. */
 interface QuickAddModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -48,15 +42,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [capacity, setCapacity] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
-  const [isOpened, setIsOpened] = useState(false);
   const [openedDate, setOpenedDate] = useState('');
   const [notes, setNotes] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const cameraInputRef = React.useRef<HTMLInputElement>(null);
-  const galleryInputRef = React.useRef<HTMLInputElement>(null);
+  const [showMore, setShowMore] = useState(false);
 
-  // Snapshot do śledzenia isDirty
+  // Snapshot used to track isDirty
   const [initialSnapshot, setInitialSnapshot] = useState({
     name: '',
     brand: '',
@@ -80,18 +72,20 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     notes !== initialSnapshot.notes ||
     imageUrl !== initialSnapshot.imageUrl;
 
-  // Hook głosowego wprowadzania daty
-  const { isListening, isSupported, spokenTranscript, toggleListening } = useVoiceExpiry(
-    (detectedDate) => {
-      setExpiryDate(detectedDate);
-    }
-  );
+  // Voice date input hook
+  const voice = useVoiceExpiry(setExpiryDate);
 
   useEffect(() => {
     if (initialProduct) {
       const initName = initialProduct.name || '';
       const initBrand = initialProduct.brand || '';
-      const initCat = initialProduct.category || (categories[0]?.name || 'Other');
+      // Providers can return a category this household does not have: fall back to "Other"
+      const known = (name?: string | null) => !!name && categories.some((cat) => cat.name === name);
+      const initCat = known(initialProduct.category)
+        ? initialProduct.category!
+        : known('Other')
+          ? 'Other'
+          : categories[0]?.name || 'Other';
       const initCap = initialProduct.capacity || '';
       const initImg = initialProduct.imageUrl || '';
 
@@ -136,68 +130,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
 
     setExpiryDate('');
-    setIsOpened(false);
+    setShowMore(false);
     setOpenedDate('');
     setNotes('');
   }, [initialProduct, isOpen, categories]);
-
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const maxDim = 800;
-          let w = img.width;
-          let h = img.height;
-          if (w > maxDim || h > maxDim) {
-            const ratio = Math.min(maxDim / w, maxDim / h);
-            w = Math.round(w * ratio);
-            h = Math.round(h * ratio);
-          }
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, w, h);
-          const compressed = canvas.toDataURL('image/jpeg', 0.82);
-          setImageUrl(compressed);
-          showToast(t('scanner.imageReady'), 'success');
-        };
-        img.src = event.target?.result as string;
-      };
-      reader.readAsDataURL(file);
-    } catch {
-      showToast(t('scanner.imageError'), 'error');
-    } finally {
-      if (cameraInputRef.current) cameraInputRef.current.value = '';
-      if (galleryInputRef.current) galleryInputRef.current.value = '';
-    }
-  };
-
-  const addDaysToExpiry = (days: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    setExpiryDate(d.toISOString().split('T')[0]);
-  };
-
-  const addMonthsToExpiry = (months: number) => {
-    const d = new Date();
-    d.setMonth(d.getMonth() + months);
-    setExpiryDate(d.toISOString().split('T')[0]);
-  };
-
-  const handleOpenedToggle = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const checked = e.target.checked;
-    setIsOpened(checked);
-    if (checked && !openedDate) {
-      setOpenedDate(new Date().toISOString().split('T')[0]);
-    } else if (!checked) {
-      setOpenedDate('');
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,14 +152,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         quantity: Math.max(1, quantity),
         capacity: capacity.trim() || null,
         expiryDate: expiryDate ? new Date(expiryDate).toISOString() : null,
-        openedDate: isOpened && openedDate ? new Date(openedDate).toISOString() : null,
+        openedDate: openedDate ? new Date(openedDate).toISOString() : null,
         notes: notes.trim() || null,
         imageUrl: imageUrl || null,
       });
 
       showToast(res.message || t('scanner.productAddedSuccess'), 'success');
       playBeep(880, 'sine', 0.12);
-      await Promise.all([refreshPantry(), refreshStats()]);
+      // Refresh in the background: the form closes right away so the next scan can start
+      void Promise.all([refreshPantry(), refreshStats()]);
 
       if (onSuccess) onSuccess();
       onClose();
@@ -233,6 +170,30 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  const nameAndBrandFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <FieldLabel>{t('pantry.nameLabel')}</FieldLabel>
+        <Input
+          type="text"
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={language === 'en' ? 'e.g. Milk 3.2%, Pasta...' : 'np. Mleko 3.2%, Makaron...'}
+        />
+      </div>
+      <div>
+        <FieldLabel>{t('pantry.brandLabel')}</FieldLabel>
+        <Input
+          type="text"
+          value={brand}
+          onChange={(e) => setBrand(e.target.value)}
+          placeholder={language === 'en' ? 'e.g. Barilla, Heinz' : 'np. Łaciate, Barilla, Piątnica'}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <Modal
@@ -248,29 +209,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       maxWidth="lg"
       isDirty={isDirty}
       headerActions={
-        <div className="flex items-center gap-2 mr-1">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-xs font-semibold transition-colors disabled:opacity-50"
-          >
-            {t('common.cancel')}
-          </button>
-          <button
-            type="submit"
-            form="quick-add-form"
-            disabled={isSubmitting}
-            className="px-3 sm:px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
-          >
-            {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-            {t('common.add')}
-          </button>
-        </div>
+        <ModalActions formId="quick-add-form" submitLabel={t('common.add')} isSubmitting={isSubmitting} onCancel={onClose} />
       }
     >
-      <form id="quick-add-form" onSubmit={handleSubmit} className="space-y-4">
-        {/* Podgląd po znalezieniu produktu w bazie */}
+      <form id="quick-add-form" onSubmit={handleSubmit} className="space-y-3">
+        {/* Preview when the product was found in the catalog */}
         {initialProduct ? (
           <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-slate-900 to-slate-900 border border-emerald-500/30">
             <PantryItemThumb src={imageUrl} alt={name} />
@@ -284,12 +227,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   EAN: <strong className="font-mono text-slate-300">{barcode || initialProduct.barcode}</strong>
                 </span>
                 {initialProduct.brand && (
-                  <span className="text-xs text-slate-300 font-semibold bg-slate-800 px-2 py-0.2 rounded border border-slate-700">
+                  <span className="text-xs text-slate-300 font-semibold bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
                     {initialProduct.brand}
                   </span>
                 )}
                 {capacity && (
-                  <span className="text-xs text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2 py-0.2 rounded border border-emerald-500/20 flex items-center gap-1">
+                  <span className="text-xs text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
                     <Scale className="w-3 h-3" /> {capacity}
                   </span>
                 )}
@@ -297,7 +240,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </div>
           </div>
         ) : barcode ? (
-          /* Informacja i zeskanowany EAN w przypadku braku produktu w bazie */
+          /* Info and the scanned EAN when the product is not in the catalog */
           <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-amber-500/30 text-amber-200">
             <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
               <SearchX className="w-5 h-5" />
@@ -316,279 +259,80 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           </div>
         ) : null}
 
-        {/* Nazwa i Producent */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Unknown product: the name has to be typed */}
+        {!initialProduct && nameAndBrandFields}
+
+        {/* Quantity (pieces only) + read-only capacity as information */}
+        <div className="p-3.5 rounded-2xl bg-slate-800/40 border border-slate-700/60 flex items-center justify-between gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">{t('pantry.nameLabel')}</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={language === 'en' ? 'e.g. Milk 3.2%, Pasta...' : 'np. Mleko 3.2%, Makaron...'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">{t('pantry.brandLabel')}</label>
-            <input
-              type="text"
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder={language === 'en' ? 'e.g. Barilla, Heinz' : 'np. Łaciate, Barilla, Piątnica'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-        </div>
-
-        {/* Ilość (Wyłącznie sztuki) + Tylko do odczytu Pojemność jako informacja */}
-        <div className="p-4 rounded-2xl bg-slate-800/40 border border-slate-700/60 flex items-center justify-between gap-3">
-          <div>
-            <label className="block text-xs font-bold text-slate-200">{t('pantry.quantity')} ({t('common.pieces')})</label>
-            <p className="text-[11px] text-slate-400">
-              {capacity ? (
-                <span className="text-emerald-400 font-semibold flex items-center gap-1 mt-0.5">
-                  <Scale className="w-3 h-3" /> {t('pantry.capacity')}: {capacity}
-                </span>
-              ) : (
-                language === 'en' ? 'Specify how many pieces you are adding' : 'Podaj ile sztuk dodajesz do spiżarni'
-              )}
-            </p>
-          </div>
-
-          {/* Stepper ilości */}
-          <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl p-1 shadow-inner">
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95 transition-all font-bold"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <div className="px-4 text-center min-w-[3.5rem]">
-              <span className="text-base font-extrabold text-white">{quantity}</span>
-              <span className="text-xs text-slate-400 ml-1 font-semibold">{t('common.pcs')}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => q + 1)}
-              className="w-9 h-9 flex items-center justify-center rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-95 transition-all font-bold"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Kategoria */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1">
-            <Tag className="w-3.5 h-3.5 text-cyan-400" /> {t('pantry.categoryLabel')}
-          </label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 cursor-pointer"
-          >
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.name}>
-                {tCategory(cat.name)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Data ważności + Głosowe wprowadzanie (Mikrofon) */}
-        <div className="p-4 rounded-2xl bg-slate-800/50 border border-slate-700/60 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-amber-400" /> {t('pantry.expiryDate')}
-            </label>
-            {expiryDate && (
-              <button
-                type="button"
-                onClick={() => setExpiryDate('')}
-                className="text-[11px] text-slate-400 hover:text-rose-400 font-semibold"
-              >
-                {t('pantry.clearDate')}
-              </button>
-            )}
-          </div>
-
-          {/* Pole wyboru daty + Przycisk mikrofonu */}
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
-              className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
-            />
-
-            {/* Przycisk Głosowy */}
-            {isSupported && (
-              <button
-                type="button"
-                onClick={toggleListening}
-                className={`p-2.5 rounded-xl font-bold transition-all flex items-center gap-1.5 text-xs ${
-                  isListening
-                    ? 'bg-rose-500 text-white shadow-lg shadow-rose-950/60 animate-pulse ring-2 ring-rose-400'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                }`}
-                title={t('pantry.voiceHint')}
-              >
-                {isListening ? (
-                  <>
-                    <Mic className="w-4 h-4 animate-bounce" />
-                    <span className="hidden sm:inline">{t('pantry.listening')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="w-4 h-4 text-emerald-400" />
-                    <span className="hidden sm:inline">{t('pantry.speakDate')}</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {/* Wyświetlacz nasłuchiwania mowy */}
-          {isListening && (
-            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-rose-500/40 text-xs text-rose-300 flex items-center gap-2 animate-fade-in">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>
-                {spokenTranscript
-                  ? `${t('pantry.listening')} "${spokenTranscript}"`
-                  : t('pantry.voiceHint')}
-              </span>
-            </div>
-          )}
-
-          {/* Szybkie przyciski wyboru daty */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            <button
-              type="button"
-              onClick={() => addDaysToExpiry(3)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate3d')}
-            </button>
-            <button
-              type="button"
-              onClick={() => addDaysToExpiry(7)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate1w')}
-            </button>
-            <button
-              type="button"
-              onClick={() => addDaysToExpiry(14)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate2w')}
-            </button>
-            <button
-              type="button"
-              onClick={() => addMonthsToExpiry(1)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate1m')}
-            </button>
-            <button
-              type="button"
-              onClick={() => addMonthsToExpiry(6)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate6m')}
-            </button>
-            <button
-              type="button"
-              onClick={() => addMonthsToExpiry(12)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 font-semibold transition-colors"
-            >
-              {t('pantry.quickDate1y')}
-            </button>
-          </div>
-        </div>
-
-        {/* Data otwarcia */}
-        <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-800/40 border border-slate-700/50">
-          <label className="flex items-center gap-2.5 cursor-pointer text-xs text-slate-300 font-medium">
-            <input
-              type="checkbox"
-              checked={isOpened}
-              onChange={handleOpenedToggle}
-              className="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-emerald-500 cursor-pointer"
-            />
-            <PackageOpen className="w-4 h-4 text-cyan-400" />
-            <span>{t('pantry.openedToggle')}</span>
-          </label>
-          {isOpened && (
-            <input
-              type="date"
-              value={openedDate}
-              onChange={(e) => setOpenedDate(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none"
-            />
-          )}
-        </div>
-
-        {/* Zdjęcie produktu */}
-        <div className="p-3.5 rounded-2xl bg-slate-800/40 border border-slate-700/50 space-y-2">
-          <label className="block text-xs font-semibold text-slate-300">{t('scanner.photoSection')}</label>
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={handlePhotoUpload}
-            className="hidden"
-          />
-          <input
-            ref={galleryInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handlePhotoUpload}
-            className="hidden"
-          />
-          <div className="flex items-center gap-3">
-            <PantryItemThumb src={imageUrl} alt="Preview" />
-
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                >
-                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                  {t('scanner.takePhoto')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-slate-300" />
-                  {t('scanner.chooseGallery')}
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-500">
-                {t('scanner.photoSavedWithEan')}
+            <FieldLabel className="mb-0">{t('pantry.quantity')} ({t('common.pieces')})</FieldLabel>
+            {capacity && (
+              <p className="text-emerald-400 text-[11px] font-semibold flex items-center gap-1 mt-0.5">
+                <Scale className="w-3 h-3" /> {t('pantry.capacity')}: {capacity}
               </p>
-            </div>
+            )}
           </div>
-        </div>
 
-        {/* Notatki */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1">{t('pantry.notes')}</label>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder={language === 'en' ? 'e.g. Opened sauce, consume within 3 days' : 'np. Otwarto sos, zjeść w 3 dni'}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500"
+          <QuantityStepper
+            alwaysShowUnit
+            quantity={quantity}
+            unit={t('common.pcs')}
+            onDecrement={() => setQuantity((q) => Math.max(1, q - 1))}
+            onIncrement={() => setQuantity((q) => q + 1)}
           />
         </div>
+
+        <ExpiryDateField value={expiryDate} onChange={setExpiryDate} voice={voice} />
+
+        <Button variant="primary" size="lg" type="submit" fullWidth disabled={isSubmitting} icon={<Check className="w-4 h-4 stroke-[2.5]" />}>
+          {t('common.add')}
+        </Button>
+
+        {/* Everything else is optional and stays out of the way */}
+        <button
+          type="button"
+          onClick={() => setShowMore((open) => !open)}
+          aria-expanded={showMore}
+          className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
+        >
+          {showMore ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          {t('scanner.moreDetails')}
+        </button>
+
+        {showMore && (
+          <div className="space-y-4">
+            {initialProduct && nameAndBrandFields}
+
+            {/* Category */}
+            <div>
+              <FieldLabel className="flex items-center gap-1">
+                <Tag className="w-3.5 h-3.5 text-cyan-400" /> {t('pantry.categoryLabel')}
+              </FieldLabel>
+              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {tCategory(cat.name)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <OpenedDateField value={openedDate} onChange={setOpenedDate} />
+
+            <PhotoField value={imageUrl} onChange={setImageUrl} hint={t('scanner.photoSavedWithEan')} />
+
+            {/* Notes */}
+            <div>
+              <FieldLabel>{t('pantry.notes')}</FieldLabel>
+              <Input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={language === 'en' ? 'e.g. Opened sauce, consume within 3 days' : 'np. Otwarto sos, zjeść w 3 dni'}
+              />
+            </div>
+          </div>
+        )}
       </form>
     </Modal>
   );

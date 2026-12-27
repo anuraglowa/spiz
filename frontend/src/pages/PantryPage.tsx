@@ -1,11 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
+import { QrCode, Plus, Boxes, PackageOpen, ChevronDown, ChevronRight, FilterX } from 'lucide-react';
 import { usePantry } from '../contexts/PantryContext';
 import { useLanguage } from '../language/LanguageContext';
+import { usePersistentState } from '../hooks/usePersistentState';
 import { PantryCard } from '../components/pantry/PantryCard';
 import { PantryFilter, GroupBy } from '../components/pantry/PantryFilter';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/Panel';
+import { PageHeader } from '../components/ui/PageHeader';
 import { PantryItem } from '../types';
 import { getExpiryStatus } from '../utils/expiry';
-import { QrCode, Plus, Boxes, PackageOpen, ChevronDown, ChevronRight } from 'lucide-react';
+import { cn } from '../utils/cn';
 
 interface PantryPageProps {
   onOpenScanner: (mode?: 'ADD' | 'REMOVE' | 'SEARCH') => void;
@@ -22,29 +27,43 @@ interface Group {
   items: PantryItem[];
 }
 
-const toneText: Record<Tone, string> = {
+const TONE_TEXT: Record<Tone, string> = {
   expired: 'text-rose-400',
   warning: 'text-amber-400',
   neutral: 'text-slate-300',
 };
 
-export const PantryPage: React.FC<PantryPageProps> = ({
-  onOpenScanner,
-  onOpenAddManual,
-  onEditItem,
-}) => {
-  const { items, isLoading, stats, expiryWarningDays, resetFilters } = usePantry();
+const GROUP_OPTIONS: GroupBy[] = ['category', 'status', 'none'];
+
+/** Most overdue / soonest to expire first. */
+const byExpiry = (a: PantryItem, b: PantryItem) =>
+  new Date(a.expiryDate || 0).getTime() - new Date(b.expiryDate || 0).getTime();
+
+export const PantryPage: React.FC<PantryPageProps> = ({ onOpenScanner, onOpenAddManual, onEditItem }) => {
+  const { items, isLoading, stats, expiryWarningDays, filters, resetFilters } = usePantry();
   const { t, tCategory } = useLanguage();
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
-  const [groupBy, setGroupBy] = useState<GroupBy>('category');
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // View preferences are remembered on this device
+  const [storedView, setViewMode] = usePersistentState<string>('pantry_view_mode', 'list');
+  const [storedGroup, setGroupBy] = usePersistentState<string | null>('pantry_group_by', null);
+  const [collapsedKeys, setCollapsedKeys] = usePersistentState<string[]>('pantry_collapsed_groups', []);
+  const collapsed = useMemo(() => new Set(collapsedKeys), [collapsedKeys]);
 
-  // Sumy globalne ze stats (niezależne od aktywnych filtrów)
+  // Global totals come from `stats` so they do not depend on the active filters
   const totalActive = stats?.totalActive ?? items.length;
   const expiredCount = stats?.expiredCount || 0;
   const expiringCount = stats?.expiring3DaysCount || 0;
   const attentionCount = expiredCount + expiringCount;
+
+  const viewMode: 'grid' | 'list' = storedView === 'grid' ? 'grid' : 'list';
+  // Until the user picks a grouping, show what needs attention first when something does
+  const groupBy: GroupBy = GROUP_OPTIONS.includes(storedGroup as GroupBy)
+    ? (storedGroup as GroupBy)
+    : attentionCount > 0
+    ? 'status'
+    : 'category';
+
+  const hasActiveFilters = filters.search !== '' || filters.category !== 'ALL' || filters.filterByExpiry !== 'ALL';
 
   const groups: Group[] = useMemo(() => {
     if (groupBy === 'none') {
@@ -62,8 +81,8 @@ export const PantryPage: React.FC<PantryPageProps> = ({
         else rest.push(item);
       }
       return [
-        { key: 'expired', label: t('pantry.statusExpired'), tone: 'expired' as Tone, items: expired },
-        { key: 'warning', label: t('pantry.statusWarning'), tone: 'warning' as Tone, items: warning },
+        { key: 'expired', label: t('pantry.statusExpired'), tone: 'expired' as Tone, items: expired.sort(byExpiry) },
+        { key: 'warning', label: t('pantry.statusWarning'), tone: 'warning' as Tone, items: warning.sort(byExpiry) },
         { key: 'rest', label: t('pantry.statusOk'), tone: 'neutral' as Tone, items: rest },
       ].filter((g) => g.items.length > 0);
     }
@@ -86,14 +105,8 @@ export const PantryPage: React.FC<PantryPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, groupBy, expiryWarningDays, t, tCategory]);
 
-  const toggleGroup = (key: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  const toggleGroup = (key: string) =>
+    setCollapsedKeys(collapsed.has(key) ? collapsedKeys.filter((k) => k !== key) : [...collapsedKeys, key]);
 
   const renderItems = (list: PantryItem[]) =>
     viewMode === 'grid' ? (
@@ -103,59 +116,48 @@ export const PantryPage: React.FC<PantryPageProps> = ({
         ))}
       </div>
     ) : (
-      <div className="space-y-2.5">
+      // Phones: rows without gaps (separated by lines); from `sm` up: cards with a gap
+      <div className="flex flex-col sm:gap-2.5">
         {list.map((item) => (
           <PantryCard key={item.id} item={item} onEdit={onEditItem} viewMode="list" />
         ))}
       </div>
     );
 
-  // Spiżarnia faktycznie pusta (a nie tylko puste wyniki filtrów)
+  // The pantry is really empty (as opposed to a filter that matches nothing)
   const isPantryEmpty = totalActive === 0 && items.length === 0;
+  const showResultsBar = !isLoading && !isPantryEmpty && hasActiveFilters;
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
-      {/* Nagłówek: tytuł + podsumowanie + akcje */}
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            <Boxes className="w-6 h-6 text-emerald-400" />
-            {t('pantry.title')}
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+      <PageHeader
+        icon={<Boxes />}
+        title={t('pantry.title')}
+        subtitle={
+          <>
             {totalActive} {t('common.items')}
             {attentionCount > 0 && (
               <>
                 {' · '}
-                <span
-                  className={`font-semibold ${expiredCount > 0 ? 'text-rose-400' : 'text-amber-400'}`}
-                >
+                <span className={cn('font-semibold', expiredCount > 0 ? 'text-rose-400' : 'text-amber-400')}>
                   {attentionCount} {t('pantry.needAttention')}
                 </span>
               </>
             )}
-          </p>
-        </div>
+          </>
+        }
+        actions={
+          <>
+            <Button variant="primary" icon={<QrCode className="w-4 h-4" />} collapseLabel onClick={() => onOpenScanner('ADD')}>
+              {t('pantry.scanProduct')}
+            </Button>
+            <Button icon={<Plus className="w-4 h-4" />} collapseLabel onClick={onOpenAddManual}>
+              {t('pantry.addProduct')}
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => onOpenScanner('ADD')}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-950/40 transition-all"
-          >
-            <QrCode className="w-4 h-4" />
-            <span className="hidden sm:inline">{t('pantry.scanProduct')}</span>
-          </button>
-          <button
-            onClick={onOpenAddManual}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700 font-semibold text-xs transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">{t('pantry.addProduct')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Wszystkie filtry, sortowanie, widok i grupowanie w jednym miejscu */}
       <PantryFilter
         viewMode={viewMode}
         setViewMode={setViewMode}
@@ -164,44 +166,51 @@ export const PantryPage: React.FC<PantryPageProps> = ({
         setGroupBy={setGroupBy}
       />
 
-      {/* Zawartość */}
+      {/* Result count and clear filters */}
+      {showResultsBar && (
+        <div className="flex items-center justify-between gap-3 -mt-2 text-xs">
+          <span className="text-slate-400 min-w-0 truncate">
+            {hasActiveFilters &&
+              t('pantry.resultsCount').replace('{shown}', String(items.length)).replace('{total}', String(totalActive))}
+          </span>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {hasActiveFilters && (
+              <Button variant="ghost" size="sm" icon={<FilterX className="w-3.5 h-3.5" />} onClick={resetFilters}>
+                {t('pantry.resetFilters')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {isLoading ? (
         <div className="py-20 text-center text-slate-400 text-sm">{t('common.loading')}</div>
       ) : isPantryEmpty ? (
-        <div className="py-20 text-center bg-slate-900/40 rounded-3xl border border-slate-800 p-6 space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto">
-            <PackageOpen className="w-8 h-8 text-emerald-400" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-white">{t('pantry.emptyTitle')}</h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">{t('pantry.emptyDesc')}</p>
-          </div>
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <button
-              onClick={() => onOpenScanner('ADD')}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition-all shadow-lg"
-            >
-              {t('pantry.scanProduct')}
-            </button>
-            <button
-              onClick={onOpenAddManual}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs rounded-xl transition-all"
-            >
-              {t('pantry.addProduct')}
-            </button>
-          </div>
-        </div>
+        <EmptyState
+          className="py-20 space-y-4"
+          icon={
+            <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto">
+              <PackageOpen className="w-8 h-8 text-emerald-400" />
+            </div>
+          }
+          title={t('pantry.emptyTitle')}
+          description={t('pantry.emptyDesc')}
+          actions={
+            <>
+              <Button variant="primary" onClick={() => onOpenScanner('ADD')}>
+                {t('pantry.scanProduct')}
+              </Button>
+              <Button onClick={onOpenAddManual}>{t('pantry.addProduct')}</Button>
+            </>
+          }
+        />
       ) : items.length === 0 ? (
-        <div className="py-16 text-center bg-slate-900/40 rounded-3xl border border-slate-800 p-6 space-y-3">
-          <h3 className="text-base font-bold text-white">{t('pantry.emptyFilterTitle')}</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">{t('pantry.emptyFilterDesc')}</p>
-          <button
-            onClick={resetFilters}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs rounded-xl transition-all"
-          >
-            {t('pantry.resetFilters')}
-          </button>
-        </div>
+        <EmptyState
+          title={t('pantry.emptyFilterTitle')}
+          description={t('pantry.emptyFilterDesc')}
+          actions={<Button onClick={resetFilters}>{t('pantry.resetFilters')}</Button>}
+        />
       ) : groupBy === 'none' ? (
         renderItems(items)
       ) : (
@@ -209,10 +218,11 @@ export const PantryPage: React.FC<PantryPageProps> = ({
           {groups.map((group) => {
             const isCollapsed = collapsed.has(group.key);
             return (
-              <section key={group.key} className="space-y-2.5">
+              <section key={group.key} className="space-y-1.5">
+                {/* Sticks under the top bar while its group scrolls past */}
                 <button
                   onClick={() => toggleGroup(group.key)}
-                  className="w-full flex items-center gap-2 text-left"
+                  className="sticky top-[var(--header-h,4.25rem)] z-10 w-full flex items-center gap-2 text-left py-2 bg-slate-950"
                   aria-expanded={!isCollapsed}
                 >
                   {isCollapsed ? (
@@ -220,7 +230,7 @@ export const PantryPage: React.FC<PantryPageProps> = ({
                   ) : (
                     <ChevronDown className="w-4 h-4 text-slate-500" />
                   )}
-                  <h3 className={`text-sm font-extrabold tracking-tight ${toneText[group.tone]}`}>
+                  <h3 className={cn('text-sm font-extrabold tracking-tight', TONE_TEXT[group.tone])}>
                     {group.label}
                   </h3>
                   <span className="text-[11px] font-bold text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded-full">

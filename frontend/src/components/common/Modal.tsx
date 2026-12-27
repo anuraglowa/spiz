@@ -4,6 +4,7 @@ import {
   focusAndKeepVisible,
   useVisualViewport,
 } from '../../hooks/useVisualViewport';
+import { useLanguage } from '../../language/LanguageContext';
 
 interface ModalProps {
   isOpen: boolean;
@@ -14,6 +15,8 @@ interface ModalProps {
   isDirty?: boolean;
   confirmCloseMessage?: string;
   headerActions?: React.ReactNode;
+  /** Full height on phones (ends below the status bar), ~80% of the screen on larger ones; for editors. */
+  tall?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -25,8 +28,10 @@ export const Modal: React.FC<ModalProps> = ({
   isDirty = false,
   confirmCloseMessage = 'Masz niezapisane zmiany. Czy na pewno chcesz wyjść bez zapisywania?',
   headerActions,
+  tall = false,
 }) => {
   const viewport = useVisualViewport();
+  const { t } = useLanguage();
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -49,11 +54,11 @@ export const Modal: React.FC<ModalProps> = ({
   }, []);
 
   /**
-   * Obsługa cofania (przycisk Wstecz przeglądarki / gest na telefonie).
+   * Back navigation handling (browser Back button / phone gesture).
    */
   useEffect(() => {
     if (isOpen && !isOpenRef.current) {
-      // Otwarcie modala
+      // Modal opened
       isOpenRef.current = true;
       const modalId = 'modal_' + Date.now();
       window.history.pushState({ modalId }, '');
@@ -89,7 +94,7 @@ export const Modal: React.FC<ModalProps> = ({
         }
       };
     } else if (!isOpen && isOpenRef.current) {
-      // Zamknięcie modala
+      // Modal closed
       isOpenRef.current = false;
       if (historyPushedRef.current) {
         historyPushedRef.current = false;
@@ -99,7 +104,7 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen]);
 
   /**
-   * Blokada scrolla strony pod modalem i obsługa Escape.
+   * Locks page scrolling behind the modal and handles Escape.
    */
   useEffect(() => {
     if (!isOpen) return;
@@ -122,7 +127,7 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen, handleRequestClose]);
 
   /**
-   * Pilnujemy widoczności inputów wewnątrz modala.
+   * Keeps inputs inside the modal visible.
    */
   useEffect(() => {
     if (!isOpen) return;
@@ -150,8 +155,8 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen]);
 
   /**
-   * Po zmianie wysokości visual viewportu
-   * (np. pojawienie się klawiatury) sprawdzamy aktywne pole.
+   * When the visual viewport height changes
+   * (e.g. the keyboard appears) the focused field is checked.
    */
   useEffect(() => {
     if (!isOpen) return;
@@ -212,12 +217,17 @@ export const Modal: React.FC<ModalProps> = ({
           shadow-2xl
           overflow-hidden
           flex flex-col
-          min-h-0
+          ${tall ? 'min-h-[var(--tall-mobile)] sm:min-h-[var(--tall-desktop)]' : 'min-h-0'}
           animate-slide-up
         `}
-        style={{
-          maxHeight: panelMaxHeight,
-        }}
+        style={
+          {
+            maxHeight: panelMaxHeight,
+            // Tall sheets fill the screen below the status bar on phones and 80% of it on larger screens
+            '--tall-mobile': panelMaxHeight,
+            '--tall-desktop': `min(80dvh, ${panelMaxHeight})`,
+          } as React.CSSProperties
+        }
       >
         {/* Header */}
         <div
@@ -239,9 +249,10 @@ export const Modal: React.FC<ModalProps> = ({
             <button
               type="button"
               onClick={handleRequestClose}
-              aria-label="Zamknij"
+              aria-label={t('common.close')}
               className="
-                p-1.5
+                p-2.5
+                -mr-1.5
                 text-slate-400
                 hover:text-white
                 rounded-lg
@@ -254,18 +265,19 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         </div>
 
-        {/* Scrollowalna zawartość */}
+        {/* Scrollable content */}
         <div
           ref={bodyRef}
-          className="
+          className={`
             px-5 pt-4
             pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]
             overflow-y-auto
             overscroll-contain
             flex-1
             min-h-0
+            ${tall ? 'flex flex-col' : ''}
             [-webkit-overflow-scrolling:touch]
-          "
+          `}
         >
           {children}
         </div>

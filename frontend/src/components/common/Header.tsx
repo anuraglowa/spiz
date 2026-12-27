@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../language/LanguageContext';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
@@ -10,22 +10,52 @@ import {
 } from 'lucide-react';
 
 interface HeaderProps {
+  /** Show the app name instead of the household name (used on the settings screen). */
+  showAppName?: boolean;
   onOpenSettings?: () => void;
   onGoDashboard?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onGoDashboard }) => {
+export const Header: React.FC<HeaderProps> = ({ showAppName, onOpenSettings, onGoDashboard }) => {
   const { user, logout, isAdmin } = useAuth();
   const { t } = useLanguage();
   const { isInstalled } = usePwaInstall();
   const [showDropdown, setShowDropdown] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Publish the top bar height so sticky elements below it can stick right under it
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const publish = () => document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Close the menu on a tap outside it. A `fixed inset-0` overlay is not used here,
+  // because the header has backdrop-blur, which confines `fixed` to the header height.
+  useEffect(() => {
+    if (!showDropdown) return;
+
+    const handleOutside = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setShowDropdown(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [showDropdown]);
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+      <header ref={headerRef} className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Logo & Nazwa Domu */}
+          {/* Logo and household name */}
           <button
             type="button"
             onClick={onGoDashboard}
@@ -40,24 +70,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onGoDashboard })
               />
             </div>
 
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="font-extrabold text-white text-base sm:text-lg tracking-tight">
-                  Spiż
-                </h1>
-                {isAdmin && (
-                  <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-extrabold">
-                    {t('common.adminBadge')}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 truncate max-w-[160px] sm:max-w-xs">
-                {user?.household?.name || t('header.defaultHousehold')}
-              </p>
-            </div>
+            <h1 className="font-extrabold text-white text-base sm:text-lg tracking-tight truncate max-w-[180px] sm:max-w-xs">
+              {showAppName ? 'Pantry' : user?.household?.name || t('header.defaultHousehold')}
+            </h1>
           </button>
 
-          {/* Prawa strona: Przycisk instalacji PWA + Profil */}
+          {/* Right side: PWA install button + profile */}
           <div className="flex items-center gap-2">
             {!isInstalled && (
               <button
@@ -71,8 +89,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onGoDashboard })
               </button>
             )}
 
-            {/* Menu Użytkownika */}
-            <div className="relative">
+            {/* User menu */}
+            <div className="relative" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setShowDropdown(!showDropdown)}
@@ -87,10 +105,16 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onGoDashboard })
 
               {showDropdown && (
                 <>
-                  <div className="fixed inset-0 z-20" onClick={() => setShowDropdown(false)} />
                   <div className="absolute right-0 top-full mt-2 w-56 bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl py-2 z-30 text-xs space-y-1 animate-slide-up">
                     <div className="px-4 py-2 border-b border-slate-800">
-                      <div className="font-extrabold text-white text-sm truncate">{user?.name}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-extrabold text-white text-sm truncate">{user?.name}</span>
+                        {isAdmin && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-extrabold">
+                            {t('common.adminBadge')}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-slate-400 text-[11px] truncate">{user?.email}</div>
                     </div>
 

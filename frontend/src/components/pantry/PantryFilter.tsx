@@ -1,17 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { usePantry } from '../../contexts/PantryContext';
 import { useLanguage } from '../../language/LanguageContext';
+import { FieldLabel, SearchInput, Select } from '../ui/FormControls';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { cn } from '../../utils/cn';
 import {
-  Search,
   LayoutGrid,
   List,
   Clock,
   AlertCircle,
   PackageOpen,
-  ArrowUpDown,
   ScanBarcode,
   Boxes,
-  Layers,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 export type GroupBy = 'category' | 'status' | 'none';
@@ -40,21 +41,22 @@ const Chip: React.FC<ChipProps> = ({ active, onClick, icon, label, count, active
     type="button"
     onClick={onClick}
     title={title}
-    className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition-all active:scale-95 ${
+    className={cn(
+      'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-bold transition-all active:scale-95',
       active ? activeCls : idleCls
-    }`}
+    )}
   >
     {icon}
     {label}
     <span
-      className={`px-1.5 rounded-full text-[11px] font-extrabold ${
-        active ? 'bg-black/20' : 'bg-slate-800/80'
-      }`}
+      className={cn('px-1.5 rounded-full text-[11px] font-extrabold', active ? 'bg-black/20' : 'bg-slate-800/80')}
     >
       {count}
     </span>
   </button>
 );
+
+const DEFAULT_SORT = 'name_asc';
 
 export const PantryFilter: React.FC<PantryFilterProps> = ({
   viewMode,
@@ -67,6 +69,8 @@ export const PantryFilter: React.FC<PantryFilterProps> = ({
   const { t, tCategory, language } = useLanguage();
   const en = language === 'en';
 
+  const [showPanel, setShowPanel] = useState(false);
+
   const toggleExpiry = (value: string) =>
     setFilter('filterByExpiry', filters.filterByExpiry === value ? 'ALL' : value);
 
@@ -76,6 +80,9 @@ export const PantryFilter: React.FC<PantryFilterProps> = ({
 
   const warningUnit = en ? 'd' : expiryWarningDays === 1 ? 'dzień' : 'dni';
 
+  // Category and sorting live in the panel; the badge tells how many of them differ from the defaults
+  const panelActiveCount = (filters.category !== 'ALL' ? 1 : 0) + (filters.sortBy !== DEFAULT_SORT ? 1 : 0);
+
   const groupOptions: { key: GroupBy; label: string }[] = [
     { key: 'category', label: t('pantry.groupCategory') },
     { key: 'status', label: t('pantry.groupStatus') },
@@ -84,87 +91,119 @@ export const PantryFilter: React.FC<PantryFilterProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Rząd 1: Wyszukiwarka -> Sortowanie (ikona) -> Widok (siatka/lista) */}
+      {/* Row 1: search, filters panel toggle, view (grid/list) */}
       <div className="flex items-center gap-2">
-        {/* Wyszukiwarka */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={filters.search}
-            onChange={(e) => setFilter('search', e.target.value)}
-            placeholder={t('pantry.searchPlaceholder')}
-            className="w-full pl-10 pr-24 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-white text-xs sm:text-sm placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
-          />
-          <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-            {filters.search && (
-              <button
-                type="button"
-                onClick={() => setFilter('search', '')}
-                className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-white"
-              >
-                {t('common.clear')}
-              </button>
-            )}
-            {onOpenScannerSearch && (
-              <button
-                type="button"
-                onClick={onOpenScannerSearch}
-                className="rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 hover:border-emerald-500/40 transition-all flex items-center gap-1 p-1 px-2 text-[11px] font-bold"
-                title={t('scanner.instructionSearch')}
-              >
-                <ScanBarcode className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t('pantry.scanProduct')}</span>
-              </button>
-            )}
-          </div>
-        </div>
+        <SearchInput
+          wrapperClassName="flex-1 min-w-0"
+          value={filters.search}
+          onChange={(e) => setFilter('search', e.target.value)}
+          placeholder={t('pantry.searchPlaceholder')}
+          className={cn('pl-9 sm:pl-10 sm:pr-32', filters.search ? 'pr-24' : 'pr-12')}
+          trailing={
+            <>
+              {filters.search && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('search', '')}
+                  className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-white"
+                >
+                  {t('common.clear')}
+                </button>
+              )}
+              {onOpenScannerSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenScannerSearch}
+                  className="text-emerald-400 hover:text-emerald-300 transition-colors flex items-center gap-1.5 p-1.5 text-[11px] font-bold"
+                  title={t('scanner.instructionSearch')}
+                  aria-label={t('scanner.instructionSearch')}
+                >
+                  <ScanBarcode className="w-4 h-4" />
+                  <span className="hidden sm:inline">{t('pantry.scanProduct')}</span>
+                </button>
+              )}
+            </>
+          }
+        />
 
-        {/* Sortowanie */}
-        <div className="relative shrink-0 flex items-center justify-center bg-slate-900 border border-slate-800 rounded-2xl p-2.5 hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer">
-          <ArrowUpDown className="w-4 h-4" />
-          <select
-            value={filters.sortBy}
-            onChange={(e) => setFilter('sortBy', e.target.value)}
-            className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-            title={en ? 'Sort items' : 'Sortuj produkty'}
-          >
-            <option value="name_asc">{t('pantry.sortNameAsc')}</option>
-            <option value="name_desc">{t('pantry.sortNameDesc')}</option>
-            <option value="expiry_asc">{t('pantry.sortExpiryAsc')}</option>
-            <option value="expiry_desc">{t('pantry.sortExpiryDesc')}</option>
-            <option value="quantity_desc">{t('pantry.sortQuantityDesc')}</option>
-            <option value="created_desc">{t('pantry.sortNewest')}</option>
-          </select>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowPanel((open) => !open)}
+          aria-expanded={showPanel}
+          title={t('pantry.filters')}
+          aria-label={t('pantry.filters')}
+          className={cn(
+            'relative shrink-0 flex items-center justify-center gap-1.5 rounded-2xl border p-3 text-xs font-bold transition-colors',
+            showPanel || panelActiveCount > 0
+              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+              : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-white'
+          )}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          <span className="hidden sm:inline">{t('pantry.filters')}</span>
+          {panelActiveCount > 0 && (
+            <span className="min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-extrabold flex items-center justify-center max-sm:absolute max-sm:-top-1.5 max-sm:-right-1.5">
+              {panelActiveCount}
+            </span>
+          )}
+        </button>
 
-        {/* Przełącznik widoku */}
-        <div className="flex items-center shrink-0 bg-slate-900 border border-slate-800 rounded-2xl p-0.5">
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'grid' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title={en ? 'Grid view' : 'Widok siatki'}
-          >
-            <LayoutGrid className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'list' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title={en ? 'List view' : 'Widok listy'}
-          >
-            <List className="w-4 h-4" />
-          </button>
-        </div>
+        <SegmentedControl
+          size="icon"
+          className="shrink-0 rounded-2xl bg-slate-900"
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'grid', label: <LayoutGrid className="w-4 h-4" />, title: en ? 'Grid view' : 'Widok siatki' },
+            { value: 'list', label: <List className="w-4 h-4" />, title: en ? 'List view' : 'Widok listy' },
+          ]}
+        />
       </div>
 
-      {/* Rząd 2: chipy statusu (przewijane poziomo na telefonie) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Panel: category, sorting, grouping */}
+      {showPanel && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
+          <div>
+            <FieldLabel>{t('pantry.groupCategory')}</FieldLabel>
+            <Select value={filters.category} onChange={(e) => setFilter('category', e.target.value)}>
+              <option value="ALL">{t('pantry.categoryAll')}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {tCategory(c.name)}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div>
+            <FieldLabel>{t('pantry.sortBy')}</FieldLabel>
+            <Select value={filters.sortBy} onChange={(e) => setFilter('sortBy', e.target.value)}>
+              <option value="name_asc">{t('pantry.sortNameAsc')}</option>
+              <option value="name_desc">{t('pantry.sortNameDesc')}</option>
+              <option value="expiry_asc">{t('pantry.sortExpiryAsc')}</option>
+              <option value="expiry_desc">{t('pantry.sortExpiryDesc')}</option>
+              <option value="quantity_desc">{t('pantry.sortQuantityDesc')}</option>
+              <option value="created_desc">{t('pantry.sortNewest')}</option>
+            </Select>
+          </div>
+
+          {groupBy && setGroupBy && (
+            <div>
+              <FieldLabel>{t('pantry.groupBy')}</FieldLabel>
+              <SegmentedControl
+                fill
+                className="rounded-xl bg-slate-800 border-slate-700"
+                value={groupBy}
+                onChange={setGroupBy}
+                options={groupOptions.map((opt) => ({ value: opt.key, label: opt.label }))}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Row 2: status chips (horizontally scrollable on phones) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto -mx-4 px-4 sm:-mx-1 sm:px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip
           active={filters.filterByExpiry === 'ALL'}
           onClick={() => setFilter('filterByExpiry', 'ALL')}
@@ -213,42 +252,6 @@ export const PantryFilter: React.FC<PantryFilterProps> = ({
           activeCls="bg-cyan-500 text-slate-950 border-cyan-400"
           idleCls="bg-slate-900/80 text-slate-400 border-slate-800 hover:text-cyan-300"
         />
-      </div>
-
-      {/* Rząd 3: kategoria, grupowanie, reset */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <select
-          value={filters.category}
-          onChange={(e) => setFilter('category', e.target.value)}
-          className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 font-medium focus:outline-none focus:border-emerald-500 cursor-pointer"
-        >
-          <option value="ALL">{t('pantry.categoryAll')}</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.name}>
-              {tCategory(c.name)}
-            </option>
-          ))}
-        </select>
-
-        {groupBy && setGroupBy && (
-          <div className="flex items-center gap-2">
-            <Layers className="w-3.5 h-3.5 text-slate-500" />
-            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-0.5">
-              {groupOptions.map((opt) => (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setGroupBy(opt.key)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                    groupBy === opt.key ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
